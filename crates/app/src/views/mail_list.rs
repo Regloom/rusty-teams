@@ -22,7 +22,8 @@ use app_ui_kit::widgets::dot;
 
 const HEADER_BUTTON_SIZE: f32 = 32.;
 
-/// Embedded Outlook when the platform has it and the user wants it; the browser otherwise.
+/// Embedded Outlook when the platform has it and the user wants it; the browser otherwise
+/// (`mail_window`: a tab of the default browser, or a window of the browser picked for Mail).
 pub fn opens_in_app(state: &AppState) -> bool {
     crate::mail_embed::available() && state.mail_open_in_app
 }
@@ -31,7 +32,8 @@ pub fn open_link(state: &Entity<AppState>, link: String, cx: &mut App) {
     if opens_in_app(state.read(cx)) {
         state.update(cx, |state, cx| state.open_outlook(Some(link), cx));
     } else {
-        app_base::open_link::open_url(cx, &link);
+        let store = state.read(cx).store.clone();
+        crate::mail_window::open(&store, &link, cx);
     }
 }
 
