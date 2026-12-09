@@ -86,7 +86,6 @@ pub fn render(center: &Entity<NotificationCenter>, app: &Entity<AppState>, cx: &
         })
         .child(mail_row(app, cx))
         .children(mail_open_in_app_row(app, cx))
-        .children(mail_browser_row(app, cx))
         .child(confirm_quit_row(app, cx))
         .child(ask_where_row(app, cx))
         .children(external_browser_rows(app, cx))
@@ -149,8 +148,9 @@ fn mail_open_in_app_row(app: &Entity<AppState>, cx: &App) -> Option<Stateful<Div
     )
 }
 
-/// Where Outlook opens when it is not embedded: a tab of the default browser, or the own
-/// window of a Chromium browser. Firefox has no such window, so it is not offered.
+/// In the Browser section, after the links browser: where Outlook opens when it is not
+/// embedded, a tab of the system default browser or the own window of a Chromium browser.
+/// Firefox has no such window, so it is not offered.
 #[cfg(target_os = "linux")]
 fn mail_browser_row(app: &Entity<AppState>, cx: &App) -> Option<AnyElement> {
     use std::sync::LazyLock;
@@ -170,7 +170,7 @@ fn mail_browser_row(app: &Entity<AppState>, cx: &App) -> Option<AnyElement> {
     }
     let store = state.store.clone();
     let saved = crate::mail_window::load(&store);
-    let options = std::iter::once((None, tr("settings.general.mail_browser_default"))).chain(
+    let options = std::iter::once((None, tr("settings.general.external_browser_system"))).chain(
         WINDOWED
             .iter()
             .map(|browser| (Some(browser.path.clone()), browser.name.clone())),
@@ -191,7 +191,7 @@ fn mail_browser_row(app: &Entity<AppState>, cx: &App) -> Option<AnyElement> {
         .collect();
     // A saved browser that is gone falls back to the default browser when Mail opens.
     let current_label =
-        current_label.unwrap_or_else(|| tr("settings.general.mail_browser_default"));
+        current_label.unwrap_or_else(|| tr("settings.general.external_browser_system"));
     Some(
         control_row(
             tr("settings.general.mail_browser"),
@@ -202,7 +202,7 @@ fn mail_browser_row(app: &Entity<AppState>, cx: &App) -> Option<AnyElement> {
     )
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
 fn mail_browser_row(_app: &Entity<AppState>, _cx: &App) -> Option<AnyElement> {
     None
 }
@@ -409,7 +409,7 @@ fn external_browser_rows(app: &Entity<AppState>, cx: &App) -> Vec<AnyElement> {
                 })
             })
             .collect();
-        vec![
+        let mut rows = vec![
             caption(tr("settings.caption.browser")).into_any_element(),
             sign_in_browser_row(),
             control_row(
@@ -418,7 +418,9 @@ fn external_browser_rows(app: &Entity<AppState>, cx: &App) -> Vec<AnyElement> {
                 select("settings-external-browser", current_label, false, choices),
             )
             .into_any_element(),
-        ]
+        ];
+        rows.extend(mail_browser_row(app, cx));
+        rows
     }
 }
 

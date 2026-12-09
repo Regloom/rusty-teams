@@ -228,9 +228,8 @@ settings:
     mail_in_rail_detail_browser: Ungelesene von Outlook. Ein Klick öffnet Outlook im Web im Browser
     mail_open_in_app: E-Mail in der App öffnen
     mail_open_in_app_detail: Aus öffnet Outlook im Browser und lädt es nie in der App
-    mail_browser: E-Mail öffnen in
-    mail_browser_detail: Ein hier gewählter Browser zeigt Outlook in einem eigenen Fenster, angemeldet wie in diesem Browser
-    mail_browser_default: Standardbrowser (Tab)
+    mail_browser: E-Mail öffnen mit
+    mail_browser_detail: Ein hier gewählter Browser zeigt Outlook in einem eigenen Fenster, angemeldet wie in diesem Browser. Systemstandard öffnet einen Tab.
   notifications:
     flash_taskbar: Taskleiste bei Benachrichtigungen blinken lassen
     flash_taskbar_detail: "Bei neuen Nachrichten, bis Sie das Fenster öffnen"
