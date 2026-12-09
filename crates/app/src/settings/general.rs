@@ -148,36 +148,27 @@ fn mail_open_in_app_row(app: &Entity<AppState>, cx: &App) -> Option<Stateful<Div
     )
 }
 
-/// In the Browser section, after the links browser: where Outlook opens when it is not
-/// embedded, a tab of the system default browser or the own window of a Chromium browser.
-/// Firefox has no such window, so it is not offered.
+/// In the Browser section, after the links browser and with its choices: where Outlook opens
+/// when it is not embedded. System default opens a tab; a picked browser a window of its own.
 #[cfg(target_os = "linux")]
 fn mail_browser_row(app: &Entity<AppState>, cx: &App) -> Option<AnyElement> {
-    use std::sync::LazyLock;
-
-    use browser::{Engine, InstalledBrowser};
-
-    static WINDOWED: LazyLock<Vec<InstalledBrowser>> = LazyLock::new(|| {
-        browser::installed_browsers()
-            .into_iter()
-            .filter(|browser| browser.engine == Engine::Chromium)
-            .collect()
-    });
+    use crate::external_browser;
 
     let state = app.read(cx);
-    if crate::mail_embed::available() || !state.mail_in_rail || WINDOWED.is_empty() {
+    if crate::mail_embed::available() || !state.mail_in_rail {
         return None;
     }
     let store = state.store.clone();
     let saved = crate::mail_window::load(&store);
-    let options = std::iter::once((None, tr("settings.general.external_browser_system"))).chain(
-        WINDOWED
-            .iter()
-            .map(|browser| (Some(browser.path.clone()), browser.name.clone())),
-    );
     let mut current_label = None;
-    let choices: Vec<Choice> = options
-        .map(|(option, label)| {
+    let choices: Vec<Choice> = external_browser::available_choices()
+        .iter()
+        .map(|choice| {
+            let (option, label) = if external_browser::is_system_id(&choice.id) {
+                (None, tr("settings.general.external_browser_system"))
+            } else {
+                (Some(choice.id.clone()), choice.label.clone())
+            };
             let is_selected = option == saved;
             if is_selected {
                 current_label = Some(label.clone());
@@ -189,7 +180,7 @@ fn mail_browser_row(app: &Entity<AppState>, cx: &App) -> Option<AnyElement> {
             })
         })
         .collect();
-    // A saved browser that is gone falls back to the default browser when Mail opens.
+    // A saved browser that is gone falls back to the system default when Mail opens.
     let current_label =
         current_label.unwrap_or_else(|| tr("settings.general.external_browser_system"));
     Some(

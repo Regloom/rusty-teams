@@ -229,7 +229,7 @@ settings:
     mail_open_in_app: Open Mail in the app
     mail_open_in_app_detail: Off opens Outlook in your browser and never loads it in the app
     mail_browser: Open Mail with
-    mail_browser_detail: A browser picked here shows Outlook in a window of its own, signed in as in that browser. System default opens a tab.
+    mail_browser_detail: A browser picked here opens Outlook in a window of its own, signed in as in that browser. System default opens a tab.
   notifications:
     flash_taskbar: Flash taskbar when notifications are received
     flash_taskbar_detail: "On new messages, until you open the window"
