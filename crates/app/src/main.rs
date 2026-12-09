@@ -24,6 +24,7 @@ mod linux_update;
 #[cfg(any(target_os = "macos", test))]
 mod mac_terminate;
 mod mail_embed;
+mod mail_window;
 mod main_window;
 pub mod notify;
 mod quit;

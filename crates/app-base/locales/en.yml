@@ -228,6 +228,9 @@ settings:
     mail_in_rail_detail_browser: Unread count of Outlook. A click opens Outlook on the web in your browser
     mail_open_in_app: Open Mail in the app
     mail_open_in_app_detail: Off opens Outlook in your browser and never loads it in the app
+    mail_browser: Open Mail in
+    mail_browser_detail: A browser picked here shows Outlook in a window of its own, signed in as in that browser
+    mail_browser_default: Default browser (tab)
   notifications:
     flash_taskbar: Flash taskbar when notifications are received
     flash_taskbar_detail: "On new messages, until you open the window"

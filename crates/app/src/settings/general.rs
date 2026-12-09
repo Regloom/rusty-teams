@@ -86,6 +86,7 @@ pub fn render(center: &Entity<NotificationCenter>, app: &Entity<AppState>, cx: &
         })
         .child(mail_row(app, cx))
         .children(mail_open_in_app_row(app, cx))
+        .children(mail_browser_row(app, cx))
         .child(confirm_quit_row(app, cx))
         .child(ask_where_row(app, cx))
         .children(external_browser_rows(app, cx))
@@ -146,6 +147,64 @@ fn mail_open_in_app_row(app: &Entity<AppState>, cx: &App) -> Option<Stateful<Div
             app.update(cx, |state, cx| state.set_mail_open_in_app(!enabled, cx))
         }),
     )
+}
+
+/// Where Outlook opens when it is not embedded: a tab of the default browser, or the own
+/// window of a Chromium browser. Firefox has no such window, so it is not offered.
+#[cfg(target_os = "linux")]
+fn mail_browser_row(app: &Entity<AppState>, cx: &App) -> Option<AnyElement> {
+    use std::sync::LazyLock;
+
+    use browser::{Engine, InstalledBrowser};
+
+    static WINDOWED: LazyLock<Vec<InstalledBrowser>> = LazyLock::new(|| {
+        browser::installed_browsers()
+            .into_iter()
+            .filter(|browser| browser.engine == Engine::Chromium)
+            .collect()
+    });
+
+    let state = app.read(cx);
+    if crate::mail_embed::available() || !state.mail_in_rail || WINDOWED.is_empty() {
+        return None;
+    }
+    let store = state.store.clone();
+    let saved = crate::mail_window::load(&store);
+    let options = std::iter::once((None, tr("settings.general.mail_browser_default"))).chain(
+        WINDOWED
+            .iter()
+            .map(|browser| (Some(browser.path.clone()), browser.name.clone())),
+    );
+    let mut current_label = None;
+    let choices: Vec<Choice> = options
+        .map(|(option, label)| {
+            let is_selected = option == saved;
+            if is_selected {
+                current_label = Some(label.clone());
+            }
+            let store = store.clone();
+            Choice::new(label, is_selected, move |cx| {
+                crate::mail_window::save(&store, option.as_deref());
+                cx.refresh_windows();
+            })
+        })
+        .collect();
+    // A saved browser that is gone falls back to the default browser when Mail opens.
+    let current_label =
+        current_label.unwrap_or_else(|| tr("settings.general.mail_browser_default"));
+    Some(
+        control_row(
+            tr("settings.general.mail_browser"),
+            tr("settings.general.mail_browser_detail"),
+            select("settings-mail-browser", current_label, false, choices),
+        )
+        .into_any_element(),
+    )
+}
+
+#[cfg(not(target_os = "linux"))]
+fn mail_browser_row(_app: &Entity<AppState>, _cx: &App) -> Option<AnyElement> {
+    None
 }
 
 fn settings_toggle(

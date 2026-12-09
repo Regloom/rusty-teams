@@ -571,7 +571,8 @@ impl SidebarView {
         let app = self.state.read(cx);
         if !app.mail_native_view {
             if !super::mail_list::opens_in_app(app) {
-                app_base::open_link::open_url(cx, OUTLOOK_MAIL_URL);
+                let store = app.store.clone();
+                crate::mail_window::open(&store, OUTLOOK_MAIL_URL, cx);
                 return;
             }
             // Coming back keeps the page where the user left it.
