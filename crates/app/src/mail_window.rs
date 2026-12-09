@@ -1,42 +1,42 @@
 //! Where the Mail button opens Outlook on the web when the app cannot embed it. By default a tab
-//! of the default browser; on Linux the user can pick a Chromium browser instead, which shows
-//! the page in a window of its own (`--app=<url>`: no tabs, no address bar) in that browser's
-//! everyday profile, so Outlook is signed in as it is there. A local setting.
-
-use std::path::{Path, PathBuf};
+//! of the system default browser. On Linux the user can pick one of the browsers the links
+//! browser offers (Settings > Browser): a Chromium browser shows Outlook in a window of its own
+//! (`--app=<url>`: no tabs, no address bar), Firefox, which has no such window, in a new window.
+//! Either way in the browser's everyday profile, so Outlook is signed in as it is there. A local
+//! setting, stored as the program name, as the links browser stores its choice.
 
 use gpui_kit::App;
 use store::Store;
 
 const META_MAIL_BROWSER: &str = "rail.mail.browser";
 
-/// The browser picked for Mail, or None for the default browser.
-pub fn load(store: &Store) -> Option<PathBuf> {
+/// The program picked for Mail, or None for the system default browser.
+pub fn load(store: &Store) -> Option<String> {
     store
         .meta(META_MAIL_BROWSER)
         .ok()
         .flatten()
-        .filter(|path| !path.trim().is_empty())
-        .map(PathBuf::from)
+        .map(|program| program.trim().to_owned())
+        .filter(|program| !program.is_empty() && !crate::external_browser::is_system_id(program))
 }
 
-pub fn save(store: &Store, browser: Option<&Path>) {
-    let value = browser
-        .map(|path| path.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    if let Err(error) = store.set_meta(META_MAIL_BROWSER, &value) {
+pub fn save(store: &Store, program: Option<&str>) {
+    if let Err(error) = store.set_meta(META_MAIL_BROWSER, program.unwrap_or_default()) {
         app_base::diagnostics::record(format!("mail browser not saved: {error}"));
     }
 }
 
-/// Opens `link` in the picked browser's own window while that browser is installed, else in
-/// the default browser.
+/// Opens `link` in a window of the picked browser while it is installed, else in the system
+/// default browser.
 pub fn open(store: &Store, link: &str, cx: &mut App) {
     #[cfg(target_os = "linux")]
-    if let Some(browser) = load(store).filter(|path| path.is_file())
-        && let Some(url) = app_base::open_link::openable_url(link).filter(|url| is_web(url))
+    if let Some(program) = load(store).filter(|program| {
+        crate::external_browser::available_choices()
+            .iter()
+            .any(|choice| &choice.id == program)
+    }) && let Some(url) = app_base::open_link::openable_url(link).filter(|url| is_web(url))
     {
-        match spawn_app_window(&browser, &url) {
+        match spawn_window(&program, &url) {
             Ok(()) => return,
             Err(error) => {
                 app_base::diagnostics::record(format!("mail window not started: {error}"))
@@ -48,23 +48,28 @@ pub fn open(store: &Store, link: &str, cx: &mut App) {
     app_base::open_link::open_url(cx, link);
 }
 
-/// Only web pages get an app window; other schemes go to the system as before.
+/// Only web pages go to the picked browser; other schemes go to the system as before.
 #[cfg(any(target_os = "linux", test))]
 fn is_web(url: &str) -> bool {
     url.starts_with("https://") || url.starts_with("http://")
 }
 
+/// An app window in a Chromium browser; Firefox has none, so a new window there.
 #[cfg(any(target_os = "linux", test))]
-fn app_argument(url: &str) -> String {
-    format!("--app={url}")
+fn window_arguments(program: &str, url: &str) -> Vec<String> {
+    if program.contains("firefox") {
+        vec!["--new-window".to_owned(), url.to_owned()]
+    } else {
+        vec![format!("--app={url}")]
+    }
 }
 
 #[cfg(target_os = "linux")]
-fn spawn_app_window(browser: &Path, url: &str) -> std::io::Result<()> {
+fn spawn_window(program: &str, url: &str) -> std::io::Result<()> {
     use std::process::{Command, Stdio};
 
-    let mut child = Command::new(browser)
-        .arg(app_argument(url))
+    let mut child = Command::new(program)
+        .args(window_arguments(program, url))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -84,22 +89,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_choice_round_trips_and_empty_means_the_default_browser() {
+    fn the_choice_round_trips_and_system_means_the_default_browser() {
         let store = Store::open_in_memory().unwrap();
         assert_eq!(load(&store), None);
-        save(&store, Some(Path::new("/usr/bin/chromium")));
-        assert_eq!(load(&store), Some(PathBuf::from("/usr/bin/chromium")));
+        save(&store, Some("chromium"));
+        assert_eq!(load(&store).as_deref(), Some("chromium"));
         save(&store, None);
+        assert_eq!(load(&store), None);
+        save(&store, Some("system"));
         assert_eq!(load(&store), None);
     }
 
     #[test]
-    fn only_web_pages_get_an_app_window() {
-        assert!(is_web("https://outlook.office.com/mail/"));
-        assert!(!is_web("mailto:someone@example.com"));
+    fn chromium_gets_an_app_window_and_firefox_a_new_window() {
+        let url = "https://outlook.office.com/mail/";
         assert_eq!(
-            app_argument("https://outlook.office.com/mail/"),
-            "--app=https://outlook.office.com/mail/"
+            window_arguments("chromium", url),
+            ["--app=https://outlook.office.com/mail/"]
         );
+        assert_eq!(window_arguments("firefox", url), ["--new-window", url]);
+        assert!(is_web(url));
+        assert!(!is_web("mailto:someone@example.com"));
     }
 }

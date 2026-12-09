@@ -229,7 +229,7 @@ settings:
     mail_open_in_app: E-Mail in der App öffnen
     mail_open_in_app_detail: Aus öffnet Outlook im Browser und lädt es nie in der App
     mail_browser: E-Mail öffnen mit
-    mail_browser_detail: Ein hier gewählter Browser zeigt Outlook in einem eigenen Fenster, angemeldet wie in diesem Browser. Systemstandard öffnet einen Tab.
+    mail_browser_detail: Ein hier gewählter Browser öffnet Outlook in einem eigenen Fenster, angemeldet wie in diesem Browser. Systemstandard öffnet einen Tab.
   notifications:
     flash_taskbar: Taskleiste bei Benachrichtigungen blinken lassen
     flash_taskbar_detail: "Bei neuen Nachrichten, bis Sie das Fenster öffnen"
