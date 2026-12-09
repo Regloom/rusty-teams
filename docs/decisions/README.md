@@ -48,5 +48,6 @@ Statuses: `proposed`, `accepted`, `superseded`.
 | [0030](0030-accounts-run-side-by-side.md) | Accounts run side by side, one process per account |
 | [0031](0031-teams-free-path.md) | Separate personal Teams Free path on teams.live.com (#169) |
 | [0032](0032-data-folder-rustyteams.md) | The data folder is named RustyTeams; old folders move at start |
+| [0032](0032-mail-button-opens-outlook-on-the-web.md) | The Mail button opens Outlook on the web; the native inbox is a debug view |
 
-Records `0001` to `0021` are the decisions already shipped. `0024` to `0031` are proposed. `0027` supersedes `0006`. `0032` replaces the "no rename" line of `0013`. `0001` follows Daniel's call-window note in `GUARDRAILS.md`. `0025` and `0031` are proposed for [#169](https://github.com/danieldaeschle/rusty-teams/issues/169).
+Records `0001` to `0021` are the decisions already shipped. `0024` to `0031` and the mail `0032` are proposed. `0027` supersedes `0006`. `0032` (data folder) replaces the "no rename" line of `0013`. `0001` follows Daniel's call-window note in `GUARDRAILS.md`. `0025` and `0031` are proposed for [#169](https://github.com/danieldaeschle/rusty-teams/issues/169).
