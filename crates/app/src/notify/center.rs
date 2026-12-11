@@ -2143,7 +2143,11 @@ fn open_popup_or<V: Into<AnyView>>(
                     Some(build) => build(view_center, window, cx).into(),
                     None => cx.new(|_| gpui_kit::Empty).into(),
                 };
-                cx.new(|cx| base::Root::new(view, window, cx).bg(transparent_black()))
+                cx.new(|cx| {
+                    base::Root::new(view, window, cx)
+                        .content_sized()
+                        .bg(transparent_black())
+                })
             });
             if let Ok(opened) = opened_window {
                 handle = Some((opened, attempt > 0));
