@@ -112,12 +112,123 @@ pub fn html_to_spans(html: &str) -> Vec<Span> {
     spans
 }
 
-/// `html_to_spans` that keeps every empty paragraph, as an editor keeps pasted ones.
 pub(crate) fn pasted_html_to_spans(html: &str) -> Vec<Span> {
-    let fragment = Html::parse_fragment(html);
+    let mut fragment = Html::parse_fragment(html);
+    space_paragraphs(&mut fragment);
     let mut spans = convert_children(fragment.root_element());
     tidy(&mut spans, false);
     spans
+}
+
+/// A bottom margin from this size reads as an empty line: Word's 8pt spacing does.
+const PARAGRAPH_SPACING_PIXELS: f32 = 8.;
+
+fn space_paragraphs(fragment: &mut Html) {
+    let Some(br) = Html::parse_fragment("<br>")
+        .root_element()
+        .first_child()
+        .map(|node| node.value().clone())
+    else {
+        return;
+    };
+    let spaced: Vec<_> = fragment
+        .root_element()
+        .descendants()
+        .filter_map(ElementRef::wrap)
+        .filter(|element| spaced_paragraph(*element))
+        .map(|element| element.id())
+        .collect();
+    for id in spaced {
+        if let Some(mut paragraph) = fragment.tree.get_mut(id) {
+            paragraph.insert_after(br.clone());
+        }
+    }
+}
+
+fn spaced_paragraph(element: ElementRef<'_>) -> bool {
+    let value = element.value();
+    if value.name() != "p" || is_blank(element) {
+        return false;
+    }
+    let spacing = value
+        .attr("style")
+        .and_then(bottom_margin)
+        .is_some_and(|pixels| pixels >= PARAGRAPH_SPACING_PIXELS);
+    if !spacing {
+        return false;
+    }
+    let next = element.next_siblings().find(|node| match node.value() {
+        Node::Text(text) => !text.trim().is_empty(),
+        Node::Element(next) => !SKIPPED_ELEMENTS.contains(&next.name()),
+        _ => false,
+    });
+    match next.map(|node| (node, ElementRef::wrap(node))) {
+        None => false,
+        Some((_, None)) => true,
+        Some((_, Some(next))) => match next.value().name() {
+            "br" => false,
+            "p" | "div" => !is_blank(next),
+            _ => true,
+        },
+    }
+}
+
+fn is_blank(element: ElementRef<'_>) -> bool {
+    raw_text(element).trim().is_empty()
+        && !element
+            .descendants()
+            .filter_map(ElementRef::wrap)
+            .any(|child| child.value().name() == "img")
+}
+
+fn bottom_margin(style: &str) -> Option<f32> {
+    style
+        .split(';')
+        .filter_map(|declaration| declaration.split_once(':'))
+        .fold(None, |bottom, (name, value)| {
+            let name = name.trim().to_ascii_lowercase();
+            if !matches!(
+                name.as_str(),
+                "margin" | "margin-bottom" | "margin-block" | "margin-block-end"
+            ) {
+                return bottom;
+            }
+            let value = value.trim();
+            let value = value
+                .len()
+                .checked_sub("!important".len())
+                .and_then(|cut| {
+                    value
+                        .get(cut..)
+                        .filter(|tail| tail.eq_ignore_ascii_case("!important"))
+                        .map(|_| value[..cut].trim_end())
+                })
+                .unwrap_or(value);
+            let values: Vec<&str> = value.split_whitespace().collect();
+            let set = match (name.as_str(), &values[..]) {
+                ("margin", [all] | [all, _]) => Some(*all),
+                ("margin", [_, _, bottom, ..]) => Some(*bottom),
+                ("margin-bottom" | "margin-block-end", [bottom]) => Some(*bottom),
+                ("margin-block", [bottom] | [_, bottom]) => Some(*bottom),
+                _ => None,
+            };
+            match set {
+                Some(token) => css_pixels(token),
+                None => bottom,
+            }
+        })
+}
+
+fn css_pixels(length: &str) -> Option<f32> {
+    const UNITS: [(&str, f32); 4] = [("px", 1.), ("pt", 96. / 72.), ("rem", 16.), ("em", 16.)];
+    let length = length.to_ascii_lowercase();
+    if length == "0" {
+        return Some(0.);
+    }
+    UNITS.iter().find_map(|(unit, scale)| {
+        let number = length.strip_suffix(unit)?.trim().parse::<f32>().ok()?;
+        Some(number * scale)
+    })
 }
 
 fn convert_children(element: ElementRef<'_>) -> Vec<Span> {
@@ -163,11 +274,46 @@ fn convert_children(element: ElementRef<'_>) -> Vec<Span> {
     spans
 }
 
+/// How deep elements nest before the rest becomes plain text. Conversion and everything that
+/// walks the spans afterwards recurse per level, so a message or file of a few thousand nested
+/// tags would overflow a thread's stack and abort the app. Real messages nest a few levels.
+const MAX_NESTING: usize = 64;
+
+thread_local! {
+    static NESTING: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Counts one level of nesting for as long as it lives.
+struct NestingLevel;
+
+impl NestingLevel {
+    /// `None` once `MAX_NESTING` is reached.
+    fn enter() -> Option<Self> {
+        NESTING.with(|depth| {
+            (depth.get() < MAX_NESTING).then(|| {
+                depth.set(depth.get() + 1);
+                NestingLevel
+            })
+        })
+    }
+}
+
+impl Drop for NestingLevel {
+    fn drop(&mut self) {
+        NESTING.with(|depth| depth.set(depth.get() - 1));
+    }
+}
+
 fn convert_element(element: ElementRef<'_>, spans: &mut Vec<Span>) {
     let name = element.value().name();
     if SKIPPED_ELEMENTS.contains(&name) {
         return;
     }
+    let Some(_level) = NestingLevel::enter() else {
+        // `text()` walks the tree without recursion.
+        push_text(spans, &raw_text(element));
+        return;
+    };
     match block_indent(element) {
         Some(level) => {
             let mut children = Vec::new();
@@ -781,5 +927,40 @@ mod tests {
                 Span::Text("text".into())
             ]
         );
+    }
+}
+
+#[cfg(test)]
+mod nesting_tests {
+    use super::{MAX_NESTING, Span, html_to_spans};
+
+    fn depth(spans: &[Span]) -> usize {
+        spans
+            .iter()
+            .map(|span| match span {
+                Span::Bold(children)
+                | Span::Italic(children)
+                | Span::BlockQuote(children)
+                | Span::Indent { children, .. } => 1 + depth(children),
+                _ => 1,
+            })
+            .max()
+            .unwrap_or(0)
+    }
+
+    #[test]
+    fn deeply_nested_html_keeps_its_text_without_overflowing_the_stack() {
+        for tag in ["div", "blockquote", "b"] {
+            let html = format!("<{tag}>").repeat(5_000) + "deep text";
+            // A small stack, like a background thread's: before the cap, 1,000 levels aborted.
+            let spans = std::thread::Builder::new()
+                .stack_size(512 * 1024)
+                .spawn(move || html_to_spans(&html))
+                .unwrap()
+                .join()
+                .expect("conversion does not overflow the stack");
+            assert!(depth(&spans) <= MAX_NESTING + 1, "{tag}: {}", depth(&spans));
+            assert!(format!("{spans:?}").contains("deep text"), "{tag}");
+        }
     }
 }
