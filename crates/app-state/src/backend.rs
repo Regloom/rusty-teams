@@ -662,7 +662,16 @@ async fn realtime_loop(
                 // it, a sign-in can, so the app asks for one (#297). A guest org's refusal has its
                 // own path in the sync loop. Any other failure clears the mark.
                 let refused = session.tenant().is_none() && live_start_refused(&error);
-                live_refused.store(refused, Ordering::SeqCst);
+                let was_refused = live_refused.swap(refused, Ordering::SeqCst);
+                if refused && !was_refused {
+                    // Once per refusal: what the Teams tab and the sign-in cookies look like, to
+                    // tell the daily renewal from a real sign-in (#297).
+                    let session = session.clone();
+                    tokio::spawn(async move {
+                        let probe = session.expiry_probe().await;
+                        crate::diagnostics::record(format!("session expiry: {probe}"));
+                    });
+                }
                 if refused {
                     let _ = events.send(BackendEvent::Connection(ConnectionState::LoginRequired));
                 }
