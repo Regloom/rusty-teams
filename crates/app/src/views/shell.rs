@@ -1242,7 +1242,7 @@ impl Render for AppShell {
             state.status_menu_open || state.more_menu_open
         };
         let overlay_open = title_menu_open
-            || self.image_viewer.is_some()
+            || self.lightbox.is_some()
             || self.switcher.is_some()
             || self.profile_card.is_some()
             || self.calendar_event_peek.is_some()
