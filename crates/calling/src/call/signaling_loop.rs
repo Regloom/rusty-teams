@@ -1096,6 +1096,12 @@ pub(super) async fn on_callback(
             if s.capability.apply(&body) {
                 control.send(CallUpdate::Capability(s.capability));
             }
+            if let Some(summary) = crate::organizer::capability_summary(&body)
+                && s.capability_report.as_ref() != Some(&summary)
+            {
+                timeline.record("meeting capability", summary.clone());
+                s.capability_report = Some(summary);
+            }
             let change = s.recording_status.apply(&body);
             if let Some(on) = change.recording {
                 control.send(CallUpdate::Recording(on));

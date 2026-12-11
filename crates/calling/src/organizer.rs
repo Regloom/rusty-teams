@@ -70,6 +70,37 @@ impl MeetingCapability {
     }
 }
 
+/// Every field of `meetingCapability` for the call report, to find the one that says who may
+/// admit from the lobby. Only flags, numbers and short words: a string that could carry an
+/// id, an address or a link shows as `<text>`, nested values by their kind.
+pub fn capability_summary(body: &Value) -> Option<String> {
+    let capability = find_key(body, "meetingCapability")?.as_object()?;
+    let mut fields: Vec<String> = capability
+        .iter()
+        .map(|(key, value)| {
+            let shown = match value {
+                Value::Bool(flag) => flag.to_string(),
+                Value::Number(number) => number.to_string(),
+                Value::String(text)
+                    if text.len() <= 60
+                        && text
+                            .chars()
+                            .all(|c| c.is_ascii_alphanumeric() || matches!(c, ',' | ' ' | '_')) =>
+                {
+                    text.clone()
+                }
+                Value::String(_) => "<text>".to_owned(),
+                Value::Array(items) => format!("[{} items]", items.len()),
+                Value::Object(_) => "{..}".to_owned(),
+                Value::Null => "null".to_owned(),
+            };
+            format!("{key}={shown}")
+        })
+        .collect();
+    fields.sort();
+    Some(fields.join(" "))
+}
+
 pub fn restrictions_value(mic_off: bool, camera_off: bool) -> String {
     let flags: Vec<&str> = [(mic_off, DISABLE_AUDIO), (camera_off, DISABLE_VIDEO)]
         .into_iter()
@@ -337,6 +368,26 @@ pub fn add_participants_body(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_capability_summary_shows_settings_and_hides_text_that_could_name_someone() {
+        let body = json!({"conversationUpdate": {"meetingCapability": {
+            "lockMeeting": false,
+            "attendeeRestrictions": "DisableAudio",
+            "lobbyAdmitters": "organizerAndCoOrganizers",
+            "organizerId": "8:orgid:00000000-0000-0000-0000-000000000001",
+            "link": "https://teams.microsoft.com/x",
+            "limits": [1, 2],
+            "nested": {"a": 1},
+            "count": 3
+        }}});
+        assert_eq!(
+            capability_summary(&body).unwrap(),
+            "attendeeRestrictions=DisableAudio count=3 limits=[2 items] link=<text> \
+             lobbyAdmitters=organizerAndCoOrganizers lockMeeting=false nested={..} organizerId=<text>"
+        );
+        assert_eq!(capability_summary(&json!({})), None);
+    }
 
     fn callbacks() -> CallbackLinks {
         CallbackLinks::new("https://trouter.example/v4/f/x/", "call-1")
