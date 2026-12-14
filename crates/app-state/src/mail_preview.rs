@@ -58,7 +58,11 @@ fn unwrap_layout_tables(spans: Vec<Span>) -> Vec<Span> {
     let mut out = Vec::with_capacity(spans.len());
     for span in spans {
         match span {
-            Span::Table { header_rows, rows } => {
+            Span::Table {
+                header_rows,
+                rows,
+                aligns,
+            } => {
                 let rows: Vec<Vec<Vec<Span>>> = rows
                     .into_iter()
                     .map(|row| row.into_iter().map(unwrap_layout_tables).collect())
@@ -74,7 +78,11 @@ fn unwrap_layout_tables(spans: Vec<Span>) -> Vec<Span> {
                         out.extend(cell);
                     }
                 } else {
-                    out.push(Span::Table { header_rows, rows });
+                    out.push(Span::Table {
+                        header_rows,
+                        rows,
+                        aligns,
+                    });
                 }
             }
             other => out.push(unwrap_children(other)),
