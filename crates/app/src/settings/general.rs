@@ -86,6 +86,8 @@ pub fn render(center: &Entity<NotificationCenter>, app: &Entity<AppState>, cx: &
                 |settings| settings.close_to_tray = !settings.close_to_tray,
             ))
         })
+        .child(mail_row(app, cx))
+        .children(mail_open_in_app_row(app, cx))
         .child(confirm_quit_row(app, cx))
         .child(ask_where_row(app, cx))
         .children(external_browser_rows(app, cx))
@@ -228,6 +230,97 @@ fn spellcheck_chips(app: &Entity<AppState>, cx: &App) -> Div {
         .children(chips)
         .children(pending)
         .child(add_language_button("settings-spellcheck-add", addable))
+}
+
+fn mail_row(app: &Entity<AppState>, cx: &App) -> Stateful<Div> {
+    let state = app.read(cx);
+    let enabled = state.mail_in_rail;
+    let detail = if crate::mail_embed::available() && state.mail_open_in_app {
+        tr("settings.general.mail_in_rail_detail_embedded")
+    } else {
+        tr("settings.general.mail_in_rail_detail_browser")
+    };
+    let app = app.clone();
+    toggle_row(
+        "settings-mail-in-rail",
+        tr("settings.general.mail_in_rail"),
+        detail,
+        theme::text_muted(),
+        enabled,
+    )
+    .on_click(move |_, _, cx| app.update(cx, |state, cx| state.set_mail_in_rail(!enabled, cx)))
+}
+
+/// Only where Outlook can be embedded, and only while the button is shown.
+fn mail_open_in_app_row(app: &Entity<AppState>, cx: &App) -> Option<Stateful<Div>> {
+    let state = app.read(cx);
+    if !crate::mail_embed::available() || !state.mail_in_rail {
+        return None;
+    }
+    let enabled = state.mail_open_in_app;
+    let app = app.clone();
+    Some(
+        toggle_row(
+            "settings-mail-open-in-app",
+            tr("settings.general.mail_open_in_app"),
+            tr("settings.general.mail_open_in_app_detail"),
+            theme::text_muted(),
+            enabled,
+        )
+        .on_click(move |_, _, cx| {
+            app.update(cx, |state, cx| state.set_mail_open_in_app(!enabled, cx))
+        }),
+    )
+}
+
+/// In the Browser section, after the links browser and with its choices: where Outlook opens
+/// when it is not embedded. System default opens a tab; a picked browser a window of its own.
+#[cfg(target_os = "linux")]
+fn mail_browser_row(app: &Entity<AppState>, cx: &App) -> Option<AnyElement> {
+    use crate::external_browser;
+
+    let state = app.read(cx);
+    if crate::mail_embed::available() || !state.mail_in_rail {
+        return None;
+    }
+    let store = state.store.clone();
+    let saved = crate::mail_window::load(&store);
+    let mut current_label = None;
+    let choices: Vec<Choice> = external_browser::available_choices()
+        .iter()
+        .map(|choice| {
+            let (option, label) = if external_browser::is_system_id(&choice.id) {
+                (None, tr("settings.general.external_browser_system"))
+            } else {
+                (Some(choice.id.clone()), choice.label.clone())
+            };
+            let is_selected = option == saved;
+            if is_selected {
+                current_label = Some(label.clone());
+            }
+            let store = store.clone();
+            Choice::new(label, is_selected, move |cx| {
+                crate::mail_window::save(&store, option.as_deref());
+                cx.refresh_windows();
+            })
+        })
+        .collect();
+    // A saved browser that is gone falls back to the system default when Mail opens.
+    let current_label =
+        current_label.unwrap_or_else(|| tr("settings.general.external_browser_system"));
+    Some(
+        control_row(
+            tr("settings.general.mail_browser"),
+            tr("settings.general.mail_browser_detail"),
+            select("settings-mail-browser", current_label, false, choices),
+        )
+        .into_any_element(),
+    )
+}
+
+#[cfg(target_os = "macos")]
+fn mail_browser_row(_app: &Entity<AppState>, _cx: &App) -> Option<AnyElement> {
+    None
 }
 
 fn settings_toggle(
@@ -456,7 +549,7 @@ fn external_browser_rows(app: &Entity<AppState>, cx: &App) -> Vec<AnyElement> {
                 })
             })
             .collect();
-        vec![
+        let mut rows = vec![
             caption(tr("settings.caption.browser")).into_any_element(),
             sign_in_browser_row(),
             control_row(
@@ -465,7 +558,9 @@ fn external_browser_rows(app: &Entity<AppState>, cx: &App) -> Vec<AnyElement> {
                 select("settings-external-browser", current_label, false, choices),
             )
             .into_any_element(),
-        ]
+        ];
+        rows.extend(mail_browser_row(app, cx));
+        rows
     }
 }
 

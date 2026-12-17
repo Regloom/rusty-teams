@@ -70,6 +70,30 @@ pub fn master_categories() -> String {
     format!("{GRAPH}/v1.0/me/outlook/masterCategories")
 }
 
+pub fn inbox_unread() -> String {
+    format!("{GRAPH}/v1.0/me/mailFolders/inbox?$select=unreadItemCount")
+}
+
+/// Read and unread, newest first.
+pub fn inbox_messages(top: usize) -> String {
+    format!(
+        "{GRAPH}/v1.0/me/mailFolders/inbox/messages\
+         ?$orderby=receivedDateTime%20desc&$top={top}\
+         &$select=id,subject,from,receivedDateTime,bodyPreview,isRead,webLink"
+    )
+}
+
+pub fn mail_message(id: &str) -> String {
+    format!("{GRAPH}/v1.0/me/messages/{}", segment(id))
+}
+
+pub fn mail_message_body(id: &str) -> String {
+    format!(
+        "{}?$select=id,subject,from,toRecipients,ccRecipients,receivedDateTime,body,hasAttachments,webLink",
+        mail_message(id)
+    )
+}
+
 pub fn get_schedule() -> String {
     format!("{GRAPH}/v1.0/me/calendar/getSchedule")
 }

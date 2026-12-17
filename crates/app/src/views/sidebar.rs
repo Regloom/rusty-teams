@@ -37,6 +37,7 @@ use crate::data::{AvatarState, Directory, is_pending_folder};
 use crate::format;
 use crate::i18n::{tr, tr_args};
 use crate::local_previews::LocalPreview;
+use crate::mail_unread::OUTLOOK_MAIL_URL;
 use crate::notice::truncated;
 use crate::sidebar_model::{
     AvatarSpec, ChannelOrderInput, ChatItem, MentionBadge, NameStyle, NameWeight, Preview, Section,
@@ -115,6 +116,7 @@ pub enum SidebarTab {
     Channels,
     Calendar,
     Calls,
+    Mail,
     Agents,
 }
 
@@ -126,6 +128,7 @@ impl SidebarTab {
             SidebarTab::Channels => tr("rail.teams"),
             SidebarTab::Calendar => tr("rail.calendar"),
             SidebarTab::Calls => tr("rail.calls"),
+            SidebarTab::Mail => tr("rail.mail"),
             SidebarTab::Agents => tr("rail.agents"),
         }
     }
@@ -408,6 +411,7 @@ pub struct SidebarView {
     last_views: LastViews,
     _activity_observation: Subscription,
     _subscription: Subscription,
+    _release: Subscription,
     _agent_observation: Option<Subscription>,
     _runs_observation: Option<Subscription>,
 }
@@ -460,6 +464,13 @@ impl SidebarView {
         agents_panel: Option<Entity<AgentsPanel>>,
         cx: &mut Context<Self>,
     ) -> Self {
+        // The main window can close to the tray and come back with a new sidebar: stop the
+        // inbox list poll and drop the Outlook web view of the old window.
+        let release = cx.on_release(|view, cx| {
+            view.state
+                .update(cx, |state, cx| state.set_mail_list_open(false, cx));
+            crate::mail_embed::unload(cx);
+        });
         let subscription = cx.subscribe(&state, |this, state, event: &AppEvent, cx| {
             if matches!(event, AppEvent::Selection) {
                 if let Some(selection) = &state.read(cx).selection {
@@ -469,6 +480,24 @@ impl SidebarView {
                     this.tab = SidebarTab::Chats;
                 }
                 this.expand_team_of_selection(cx);
+            }
+            if matches!(event, AppEvent::Mail) {
+                let app = state.read(cx);
+                let (shown, in_app) = (app.mail_in_rail, app.mail_open_in_app);
+                let outlook = app.mail_outlook.is_some();
+                // Without the native view the tab has nothing to show but Outlook.
+                let empty = !app.mail_native_view && !outlook;
+                let embeds = super::mail_list::opens_in_app(app);
+                if !shown || !in_app || !outlook {
+                    crate::mail_embed::unload(cx);
+                }
+                if this.tab == SidebarTab::Mail && (!shown || (empty && !embeds)) {
+                    this.open_tab(SidebarTab::Chats, cx);
+                } else if this.tab == SidebarTab::Mail && empty {
+                    state.update(cx, |state, cx| {
+                        state.open_outlook(Some(OUTLOOK_MAIL_URL.to_owned()), cx)
+                    });
+                }
             }
             if matches!(
                 event,
@@ -482,6 +511,7 @@ impl SidebarView {
                     | AppEvent::Saved
                     | AppEvent::Pins(_)
                     | AppEvent::Refresh
+                    | AppEvent::Mail
             ) {
                 cx.notify();
             }
@@ -536,6 +566,7 @@ impl SidebarView {
             last_views: LastViews::default(),
             _activity_observation: activity_observation,
             _subscription: subscription,
+            _release: release,
             _agent_observation: agent_observation,
             _runs_observation: runs_observation,
         }
@@ -569,6 +600,34 @@ impl SidebarView {
         self.open_tab(SidebarTab::Chats, cx);
         self.state
             .update(cx, |state, cx| state.open_quick_view(view, cx));
+    }
+
+    /// Outlook on the web: embedded in the Mail tab where the platform can, else in the
+    /// browser. With the native view (Settings > Help), the inbox list; in full Outlook a
+    /// second click on Mail goes back to the list and closes Outlook.
+    pub fn show_mail(&mut self, cx: &mut Context<Self>) {
+        let app = self.state.read(cx);
+        if !app.mail_native_view {
+            if !super::mail_list::opens_in_app(app) {
+                let store = app.store.clone();
+                crate::mail_window::open(&store, OUTLOOK_MAIL_URL, cx);
+                return;
+            }
+            // Coming back keeps the page where the user left it.
+            if app.mail_outlook.is_none() {
+                self.state.update(cx, |state, cx| {
+                    state.open_outlook(Some(OUTLOOK_MAIL_URL.to_owned()), cx)
+                });
+            }
+            self.open_tab(SidebarTab::Mail, cx);
+            return;
+        }
+        if self.tab == SidebarTab::Mail && app.mail_outlook.is_some() {
+            self.state
+                .update(cx, |state, cx| state.open_outlook(None, cx));
+            return;
+        }
+        self.open_tab(SidebarTab::Mail, cx);
     }
 
     pub fn show_agents(&mut self, cx: &mut Context<Self>) {
@@ -606,7 +665,15 @@ impl SidebarView {
             return;
         }
         let changed = self.tab != tab;
+        let left_mail = changed && self.tab == SidebarTab::Mail;
         self.tab = tab;
+        if left_mail || tab == SidebarTab::Mail {
+            let open = tab == SidebarTab::Mail;
+            self.state.update(cx, |state, cx| {
+                state.refresh_mail_unread(cx);
+                state.set_mail_list_open(open, cx);
+            });
+        }
         if changed {
             if tab != SidebarTab::Calendar {
                 self.state.update(cx, |state, _| state.close_calendar());
@@ -659,6 +726,7 @@ impl SidebarView {
             SidebarTab::Activity
             | SidebarTab::Calendar
             | SidebarTab::Calls
+            | SidebarTab::Mail
             | SidebarTab::Agents => None,
         };
         if let Some(selection) = selection {
@@ -2420,6 +2488,7 @@ impl Render for SidebarView {
                 Some(panel) => panel.clone().into_any_element(),
                 None => div().into_any_element(),
             },
+            SidebarTab::Mail => super::mail_list::body(&self.state, cx),
             SidebarTab::Calls | SidebarTab::Calendar => div().into_any_element(),
         };
         let header = match self.tab {
@@ -2446,6 +2515,7 @@ impl Render for SidebarView {
                     .child(self.channel_filter_bar(cx)),
             ),
             SidebarTab::Agents => Some(page_header(&self.tab.title())),
+            SidebarTab::Mail => Some(super::mail_list::header(&self.state)),
             SidebarTab::Activity | SidebarTab::Calls | SidebarTab::Calendar => None,
         };
         v_flex()

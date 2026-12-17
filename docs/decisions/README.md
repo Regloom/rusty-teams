@@ -48,6 +48,7 @@ Statuses: `proposed`, `accepted`, `superseded`.
 | [0030](0030-accounts-run-side-by-side.md) | Accounts run side by side, one process per account |
 | [0031](0031-teams-free-path.md) | Separate personal Teams Free path on teams.live.com (#169) |
 | [0032](0032-data-folder-rustyteams.md) | The data folder is named RustyTeams; old folders move at start |
+| [0032](0032-mail-button-opens-outlook-on-the-web.md) | The Mail button opens Outlook on the web; the native inbox is a debug view |
 | [0033](0033-spell-check-dictionaries.md) | Spell check uses Hunspell dictionaries, from the system or downloaded |
 | [0034](0034-os-sso-retry-after-consumer-refusal.md) | A refused consumer token retries OS single sign-on off once |
 | [0035](0035-linux-windows-ask-for-client-decorations.md) | Linux windows ask for client decorations, call cards use the layer shell |

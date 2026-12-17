@@ -25,6 +25,8 @@ mod linux_update;
 mod loaded_orgs;
 #[cfg(any(target_os = "macos", test))]
 mod mac_terminate;
+mod mail_embed;
+mod mail_window;
 mod main_window;
 mod mermaid;
 pub mod notify;
