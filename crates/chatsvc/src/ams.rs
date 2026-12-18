@@ -3,7 +3,7 @@ use std::time::Duration;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
-use session::{App, Scope, Session};
+use session::{App, Method, Request, Scope, Session};
 
 use crate::error::{Error, Result};
 use crate::links::{LinkImage, fetch_image_view, trusted_ams_image_url};
@@ -96,6 +96,21 @@ impl Ams {
         bytes: &[u8],
         filename: &str,
     ) -> Result<AmsImage> {
+        if self.session.is_native() {
+            let object_id = self
+                .upload_native(
+                    json!({
+                        "type": "pish/image",
+                        "permissions": { conversation_id: ["read"] },
+                        "sharingMode": "Inline",
+                        "filename": filename,
+                    }),
+                    "imgpsh",
+                    bytes,
+                )
+                .await?;
+            return uploaded_image(&json!({ "id": object_id }));
+        }
         let arguments = json!({
             "base": AMS_BASE,
             "conversationId": conversation_id,
@@ -129,6 +144,19 @@ impl Ams {
     /// `avatar_fullsize_transparent`; those two take no upload). Answers the `avatar_fullsize` view the
     /// chat's `picture` property is set to.
     pub async fn upload_group_picture(&self, thread_id: &str, jpeg: &[u8]) -> Result<AmsImage> {
+        if self.session.is_native() {
+            let object_id = self
+                .upload_native(
+                    json!({
+                        "type": "avatar/group",
+                        "permissions": { thread_id: ["read"] },
+                    }),
+                    "avatar",
+                    jpeg,
+                )
+                .await?;
+            return uploaded_group_picture(&json!({ "id": object_id }));
+        }
         let arguments = json!({
             "base": AMS_BASE,
             "conversationId": thread_id,
@@ -157,6 +185,12 @@ impl Ams {
             )));
         };
         let scope = Scope::new(CSA_RESOURCE, CSA_SCOPE);
+        if self.session.is_native() {
+            return fetch_image_view(url.as_str(), || async {
+                self.download_native(url.as_str(), &scope).await
+            })
+            .await;
+        }
         let args = json!({ "url": url.as_str() });
         fetch_image_view(url.as_str(), || async {
             let result = self
@@ -166,6 +200,114 @@ impl Ams {
             Ok(skype_fetch_answer(result))
         })
         .await
+    }
+
+    async fn download_native(&self, url: &str, scope: &Scope) -> Result<session::ApiResponse> {
+        for attempt in 0..2 {
+            let info = crate::authz::get(&self.session).await?;
+            let req = Request::anonymous_binary_get(
+                url,
+                vec![
+                    (
+                        "Authorization".to_owned(),
+                        format!("skype_token {}", info.skype_token),
+                    ),
+                    (
+                        "x-ms-client-version".to_owned(),
+                        "1415/1.0.0.2018090100".to_owned(),
+                    ),
+                ],
+            );
+            let answer = self.session.batch(&[req], scope).await?.remove(0);
+            if answer.status == 401 && attempt == 0 {
+                crate::authz::invalidate(&self.session, &info.skype_token).await;
+                continue;
+            }
+            return Ok(answer);
+        }
+        unreachable!("loop returns on attempt 1")
+    }
+
+    async fn upload_native(
+        &self,
+        create_body: Value,
+        content_slot: &str,
+        bytes: &[u8],
+    ) -> Result<String> {
+        let scope = Scope::new(CSA_RESOURCE, CSA_SCOPE);
+        let objects = format!("{AMS_BASE}v1/objects/");
+        let mut created = None;
+        for attempt in 0..2 {
+            let info = crate::authz::get(&self.session).await?;
+            let mut create_req = Request::get(&objects);
+            create_req.method = Method::Post;
+            create_req.body = Some(create_body.clone());
+            create_req.anonymous = true;
+            create_req.headers.push((
+                "Authorization".to_owned(),
+                format!("skype_token {}", info.skype_token),
+            ));
+            create_req.headers.push((
+                "x-ms-client-version".to_owned(),
+                "1415/1.0.0.2018090100".to_owned(),
+            ));
+            create_req
+                .headers
+                .push(("Accept".to_owned(), "application/json".to_owned()));
+            let answer = self.session.batch(&[create_req], &scope).await?.remove(0);
+            if answer.status == 401 && attempt == 0 {
+                crate::authz::invalidate(&self.session, &info.skype_token).await;
+                continue;
+            }
+            created = Some(answer);
+            break;
+        }
+        let created = created.expect("loop ran at least once");
+        ensure_success(&created)?;
+        let object_id = uploaded_object_id(&created.body)?;
+
+        let put_url = format!("{objects}{object_id}/content/{content_slot}");
+        let encoded = STANDARD.encode(bytes);
+        let mut stored = None;
+        for attempt in 0..2 {
+            let info = crate::authz::get(&self.session).await?;
+            let mut put_headers = vec![
+                (
+                    "Authorization".to_owned(),
+                    format!("skype_token {}", info.skype_token),
+                ),
+                (
+                    "x-ms-client-version".to_owned(),
+                    "1415/1.0.0.2018090100".to_owned(),
+                ),
+                (
+                    "Content-Type".to_owned(),
+                    "application/octet-stream".to_owned(),
+                ),
+            ];
+            if !bytes.is_empty() {
+                put_headers.push((
+                    "Content-Range".to_owned(),
+                    format!("bytes 0-{}/{}", bytes.len() - 1, bytes.len()),
+                ));
+            }
+            let put_req = Request::anonymous_bytes(
+                Method::Put,
+                put_url.clone(),
+                put_headers,
+                encoded.clone(),
+            );
+            let answer = self.session.batch(&[put_req], &scope).await?.remove(0);
+            if answer.status == 401 && attempt == 0 {
+                crate::authz::invalidate(&self.session, &info.skype_token).await;
+                continue;
+            }
+            stored = Some(answer);
+            break;
+        }
+        let stored = stored.expect("loop ran at least once");
+        ensure_success(&stored)?;
+        Ok(object_id)
     }
 }
 

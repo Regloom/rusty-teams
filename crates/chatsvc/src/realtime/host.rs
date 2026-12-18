@@ -45,6 +45,20 @@ pub(super) async fn resolve(session: &Session, config: &RealtimeConfig) -> Strin
 }
 
 async fn discover(session: &Session) -> Option<String> {
+    if session.is_native() {
+        let info = crate::authz::get(session).await.ok()?;
+        let url = info.calling_trouter_url?;
+        let parsed = url::Url::parse(&url).ok()?;
+        if parsed.scheme() != "https"
+            || !parsed.username().is_empty()
+            || parsed.password().is_some()
+            || parsed.port().is_some()
+        {
+            return None;
+        }
+        let host = parsed.host_str()?.to_owned();
+        return is_trouter_host(&host).then_some(host);
+    }
     let answer = session
         .run_with_token(App::Teams, &authz_scope(), DISCOVER_BODY, &json!({}), false)
         .await

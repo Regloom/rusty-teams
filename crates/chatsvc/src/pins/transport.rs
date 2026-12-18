@@ -96,6 +96,41 @@ pub fn skype_fetch_answer(answer: Value) -> ApiResponse {
     }
 }
 
+impl SkypeTokenTransport {
+    async fn send_native(&self, request: &Request) -> Result<ApiResponse> {
+        for attempt in 0..2 {
+            let info = crate::authz::get(&self.session).await?;
+            let skype_token = info.skype_token;
+            let mut prepared = request.clone();
+            prepared
+                .headers
+                .retain(|(name, _)| !name.eq_ignore_ascii_case("x-skypetoken"));
+            prepared
+                .headers
+                .push(("x-skypetoken".to_owned(), skype_token.clone()));
+            if let Some(chat_service) = info.chat_service {
+                prepared
+                    .headers
+                    .retain(|(name, _)| !name.eq_ignore_ascii_case("x-csendpoint"));
+                prepared
+                    .headers
+                    .push(("x-csendpoint".to_owned(), chat_service));
+            }
+            let answer = self
+                .session
+                .batch(&[prepared], &self.scope)
+                .await?
+                .remove(0);
+            if answer.status == 401 && attempt == 0 {
+                crate::authz::invalidate(&self.session, &skype_token).await;
+                continue;
+            }
+            return Ok(answer);
+        }
+        unreachable!("loop returns on attempt 1")
+    }
+}
+
 impl CsaTransport for SkypeTokenTransport {
     async fn send(&self, request: Request) -> Result<ApiResponse> {
         if !may_carry_credentials(&request.url) {
@@ -103,6 +138,9 @@ impl CsaTransport for SkypeTokenTransport {
                 "refusing skype token request to {}",
                 request.url
             )));
+        }
+        if self.session.is_native() {
+            return self.send_native(&request).await;
         }
         let answer = self
             .session
