@@ -190,6 +190,8 @@ pub struct AppState {
     pub(crate) outbox_resending: bool,
     pub connection: ConnectionState,
     pub browser_sign_in: BrowserSignInState,
+    pub device_auth: session::DeviceAuthState,
+    pub device_transport: Option<session::DeviceCodeTransport>,
     pub sign_in_host: Option<String>,
     pub live: LiveState,
     pub last_sync: Option<DateTime<Utc>>,
@@ -468,6 +470,8 @@ impl AppState {
                 ConnectionState::Connecting
             },
             browser_sign_in: BrowserSignInState::Idle,
+            device_auth: session::DeviceAuthState::Idle,
+            device_transport: None,
             sign_in_host: None,
             live: LiveState::Off,
             last_sync: None,
@@ -2004,6 +2008,27 @@ impl AppState {
                     app_base::diagnostics::record(format!("browser_sign_in: {sign_in:?}"));
                 }
                 self.browser_sign_in = sign_in;
+                self.refresh_connection_banner(cx);
+                cx.emit(AppEvent::Status);
+                cx.notify();
+            }
+            BackendEvent::DeviceAuth(auth) => {
+                if auth != self.device_auth {
+                    app_base::diagnostics::record(format!(
+                        "device_auth: {}",
+                        match &auth {
+                            session::DeviceAuthState::Idle => "Idle",
+                            session::DeviceAuthState::Prompt(_) => "Prompt",
+                            session::DeviceAuthState::SignedIn => "SignedIn",
+                            session::DeviceAuthState::Failed(_) => "Failed",
+                        }
+                    ));
+                }
+                let signed_in = matches!(auth, session::DeviceAuthState::SignedIn);
+                self.device_auth = auth;
+                if signed_in {
+                    self.retry_live();
+                }
                 self.refresh_connection_banner(cx);
                 cx.emit(AppEvent::Status);
                 cx.notify();

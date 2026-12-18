@@ -166,7 +166,7 @@ impl NativeHttp {
         }
     }
 
-    /// An access token for `scope` from `app`'s tab, held like the ones for native requests.
+    /// An access token for `scope` from `app`'s tab (or OAuth transport), held like the ones for native requests.
     pub(crate) async fn token_in(
         &self,
         session: &Session,
@@ -176,6 +176,13 @@ impl NativeHttp {
     ) -> crate::error::Result<String> {
         let margin = session.config.refresh_margin;
         let lookup = move || async move {
+            if let Some(fut) = session
+                .transport
+                .oauth_token(scope, session.tenant(), force_refresh)
+            {
+                let token = fut.await?;
+                return Ok((app, token));
+            }
             let value = session
                 .run_with_token(app, scope, TOKEN_BODY, &json!({}), force_refresh)
                 .await?;
@@ -192,6 +199,77 @@ impl NativeHttp {
             .single_flight(scope, force_refresh, margin, lookup, shared_failure)
             .await?;
         Ok(token)
+    }
+
+    /// Sends requests natively when backed by an OAuth transport (no browser fallback).
+    pub(crate) async fn run_oauth(
+        &self,
+        session: &Session,
+        requests: &[&Request],
+        scope: &Scope,
+        force_refresh: bool,
+    ) -> crate::error::Result<Vec<ApiResponse>> {
+        let credential = if requests.iter().all(|request| request.anonymous) {
+            None
+        } else {
+            let token = self
+                .token_in(session, App::Teams, scope, force_refresh)
+                .await?;
+            Some((App::Teams, token))
+        };
+        if let Some(trace) = current() {
+            trace.set_phase(Phase::Answer);
+        }
+        let mut prepared: Vec<Option<Request>> = Vec::with_capacity(requests.len());
+        for request in requests {
+            if request.signalr.is_some() || request.augloop.is_some() {
+                prepared.push(None);
+                continue;
+            }
+            if request.body_tokens.is_empty() {
+                prepared.push(Some((*request).clone()));
+                continue;
+            }
+            let mut cloned = (*request).clone();
+            if let Some(body) = &cloned.body {
+                let mut text = body.to_string();
+                for bt in &cloned.body_tokens {
+                    let bt_scope = Scope::new(bt.resource.clone(), bt.scope.clone());
+                    let bt_token = self
+                        .token_in(session, App::Teams, &bt_scope, force_refresh)
+                        .await?;
+                    text = text.replace(&bt.placeholder, &bt_token);
+                }
+                cloned.body = serde_json::from_str(&text)
+                    .ok()
+                    .or(Some(Value::String(text)));
+            }
+            prepared.push(Some(cloned));
+        }
+        let mut answers = Vec::with_capacity(prepared.len());
+        for chunk in prepared.chunks(CONCURRENCY) {
+            let mut pending = Vec::with_capacity(chunk.len());
+            for item in chunk {
+                let credential = credential.as_ref();
+                pending.push(async move {
+                    match item {
+                        Some(req) => self.execute(req, credential).await,
+                        None => ApiResponse {
+                            status: 0,
+                            body: Value::String(
+                                "signalr/augloop not supported in browserless mode".into(),
+                            ),
+                            retry_after: None,
+                        },
+                    }
+                });
+            }
+            answers.extend(join_all(pending).await);
+        }
+        if answers.iter().any(|answer| answer.status == 401) {
+            self.forget(scope);
+        }
+        Ok(answers)
     }
 
     /// `None` hands the batch to the page path, which waits for sign-in, reloads and explains failures.

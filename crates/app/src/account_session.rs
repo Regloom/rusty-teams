@@ -40,6 +40,8 @@ pub struct AccountSession {
     presence: presence_link::Unregister,
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     browser: Option<crate::linux_browser::BrowserHost>,
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    device_transport: Option<session::DeviceCodeTransport>,
     #[cfg(windows)]
     task_dialog_host: Option<Arc<webview::WebViewTransport>>,
     events: Option<mpsc::UnboundedReceiver<BackendEvent>>,
@@ -162,6 +164,8 @@ impl AccountSession {
             presence: presence_link::Unregister::default(),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             browser: None,
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            device_transport: None,
             #[cfg(windows)]
             task_dialog_host: None,
             events: None,
@@ -183,23 +187,46 @@ impl AccountSession {
         let (ui_events, receiver) = mpsc::unbounded_channel();
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         if arguments.endpoint.is_none() {
-            let stale_guest_logins = match &self.start_org {
-                Some(_) => Vec::new(),
-                None => self
-                    .orgs
-                    .list
-                    .iter()
-                    .filter(|org| org.guest)
-                    .map(|org| org.id.clone())
-                    .collect(),
-            };
-            self.browser = Some(crate::linux_browser::BrowserHost::new(
-                self.account.clone(),
-                self.context,
-                ui_events.clone(),
-                stale_guest_logins,
-                self.orgs.active_guest().is_some(),
-            ));
+            if self.context == TeamsContext::Work && browser::SignInBrowser::load().is_browserless()
+            {
+                let token_store = Arc::new(crate::oauth_credentials::KeyringTokenStore::new(
+                    &self.account,
+                ));
+                let device_transport = session::DeviceCodeTransport::new(token_store);
+                let mut rx = device_transport.subscribe();
+                let events_tx = ui_events.clone();
+                app_base::runtime::handle().spawn(async move {
+                    let initial = rx.borrow().clone();
+                    if initial != session::DeviceAuthState::Idle {
+                        let _ = events_tx.send(BackendEvent::DeviceAuth(initial));
+                    }
+                    while rx.changed().await.is_ok() {
+                        let next = rx.borrow().clone();
+                        if events_tx.send(BackendEvent::DeviceAuth(next)).is_err() {
+                            break;
+                        }
+                    }
+                });
+                self.device_transport = Some(device_transport);
+            } else {
+                let stale_guest_logins = match &self.start_org {
+                    Some(_) => Vec::new(),
+                    None => self
+                        .orgs
+                        .list
+                        .iter()
+                        .filter(|org| org.guest)
+                        .map(|org| org.id.clone())
+                        .collect(),
+                };
+                self.browser = Some(crate::linux_browser::BrowserHost::new(
+                    self.account.clone(),
+                    self.context,
+                    ui_events.clone(),
+                    stale_guest_logins,
+                    self.orgs.active_guest().is_some(),
+                ));
+            }
         }
         #[cfg(windows)]
         let transport = self.transport(arguments, sign_in_title);
@@ -259,6 +286,10 @@ impl AccountSession {
     #[cfg(not(windows))]
     fn transport(&self, arguments: &Arguments) -> Arc<dyn session::Transport> {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if let Some(device) = &self.device_transport {
+            return Arc::new(device.clone());
+        }
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(browser) = &self.browser {
             return browser.start(self.store.clone());
         }
@@ -304,6 +335,7 @@ impl AccountSession {
             state.browser = self.browser.clone().map(|browser| {
                 Arc::new(browser) as Arc<dyn crate::browser_control::BrowserControl>
             });
+            state.device_transport = self.device_transport;
         }
         #[cfg(windows)]
         {

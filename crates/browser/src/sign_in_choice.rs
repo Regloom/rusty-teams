@@ -13,10 +13,12 @@ use crate::config::{
 };
 
 const CHOICE_FILE: &str = "rusty-teams-sign-in-browser";
+const BROWSERLESS_VALUE: &str = "browserless";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SignInBrowser {
     Automatic,
+    Browserless,
     Program(PathBuf),
 }
 
@@ -39,6 +41,10 @@ impl SignInBrowser {
             .unwrap_or(SignInBrowser::Automatic)
     }
 
+    pub fn is_browserless(&self) -> bool {
+        matches!(self, SignInBrowser::Browserless)
+    }
+
     pub fn save(&self) -> std::io::Result<()> {
         let path = choice_path().ok_or_else(|| std::io::Error::other("no data directory"))?;
         match self {
@@ -46,6 +52,12 @@ impl SignInBrowser {
                 Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
                 _ => Ok(()),
             },
+            SignInBrowser::Browserless => {
+                if let Some(parent) = path.parent() {
+                    std::fs::create_dir_all(parent)?;
+                }
+                std::fs::write(&path, BROWSERLESS_VALUE.as_bytes())
+            }
             SignInBrowser::Program(program) => {
                 if let Some(parent) = path.parent() {
                     std::fs::create_dir_all(parent)?;
@@ -58,6 +70,7 @@ impl SignInBrowser {
     fn parse(text: &str) -> SignInBrowser {
         match text.trim() {
             "" => SignInBrowser::Automatic,
+            BROWSERLESS_VALUE => SignInBrowser::Browserless,
             path => SignInBrowser::Program(PathBuf::from(path)),
         }
     }
@@ -459,6 +472,10 @@ mod tests {
     #[test]
     fn parses_the_saved_choice() {
         assert_eq!(SignInBrowser::parse(" \n"), SignInBrowser::Automatic);
+        assert_eq!(
+            SignInBrowser::parse("browserless\n"),
+            SignInBrowser::Browserless
+        );
         assert_eq!(
             SignInBrowser::parse("/Applications/Zen.app/Contents/MacOS/zen\n"),
             SignInBrowser::Program(PathBuf::from("/Applications/Zen.app/Contents/MacOS/zen"))

@@ -7,6 +7,7 @@ use crate::app::{App, find_app_tab, has_login_tab};
 use crate::error::Result;
 use crate::events::{TabControl, TabEvents, open};
 use crate::http::list_targets;
+use crate::scope::Scope;
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 pub type OpenedTab = (TabControl, Option<TabEvents>);
@@ -44,6 +45,21 @@ pub trait Transport: Send + Sync {
 
     /// While held the host must not navigate the app on its own (no parking).
     fn hold(&self, _app: App, _held: bool) {}
+
+    /// Whether this transport mints OAuth tokens directly in Rust without browser tabs.
+    fn is_oauth(&self) -> bool {
+        false
+    }
+
+    /// Directly acquires an access token for `scope` (optionally in `tenant`) without CDP.
+    fn oauth_token(
+        &self,
+        _scope: &Scope,
+        _tenant: Option<&str>,
+        _force_refresh: bool,
+    ) -> Option<BoxFuture<'_, Result<String>>> {
+        None
+    }
 }
 
 pub struct CdpTransport {

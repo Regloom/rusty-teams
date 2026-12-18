@@ -1425,17 +1425,109 @@ impl AppShell {
         };
         // A stalled sign-in (window closed, MFA not possible) must not trap a guest org behind the splash.
         let stalled = matches!(phase, Phase::Loading { running: false, .. });
-        let way_home = stalled
-            .then(|| self.state.read(cx).splash_way_home())
-            .flatten()
-            .map(|label| {
-                super::connection_banner::banner_button("splash-way-home", label)
-                    .debug_selector(|| "shell/splash-way-home".into())
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.state.update(cx, |state, cx| state.leave_guest_org(cx))
-                    }))
-                    .into_any_element()
-            });
+        let device_card = match self.state.read(cx).device_auth.clone() {
+            session::DeviceAuthState::Prompt(prompt) => {
+                let code_for_copy = prompt.user_code.clone();
+                let url_for_open = prompt.verification_url.clone();
+                Some(
+                    v_flex()
+                        .mt(px(8.))
+                        .px(px(20.))
+                        .py(px(14.))
+                        .gap(px(8.))
+                        .items_center()
+                        .rounded(px(10.))
+                        .bg(theme::row_hover())
+                        .border_1()
+                        .border_color(theme::border())
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(theme::text_muted())
+                                .child(format!("Open {} and enter code:", prompt.verification_url)),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(22.))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(theme::text())
+                                .child(prompt.user_code),
+                        )
+                        .child(
+                            h_flex()
+                                .gap(px(8.))
+                                .child(
+                                    super::connection_banner::banner_button(
+                                        "splash-device-copy",
+                                        "Copy code".into(),
+                                    )
+                                    .on_click(
+                                        move |_, _, cx| {
+                                            cx.write_to_clipboard(ClipboardItem::new_string(
+                                                code_for_copy.clone(),
+                                            ));
+                                        },
+                                    ),
+                                )
+                                .child(
+                                    super::connection_banner::banner_button(
+                                        "splash-device-open",
+                                        "Open link".into(),
+                                    )
+                                    .on_click(cx.listener(
+                                        move |this, _, _, cx| {
+                                            let store = this.state.read(cx).store.clone();
+                                            crate::external_browser::open_url(
+                                                cx,
+                                                &store,
+                                                &url_for_open,
+                                            );
+                                        },
+                                    )),
+                                ),
+                        )
+                        .into_any_element(),
+                )
+            }
+            session::DeviceAuthState::Failed(msg) => Some(
+                v_flex()
+                    .mt(px(8.))
+                    .gap(px(6.))
+                    .items_center()
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(theme::text_muted())
+                            .child(msg),
+                    )
+                    .child(
+                        super::connection_banner::banner_button(
+                            "splash-device-retry",
+                            "Get new code".into(),
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(device) = this.state.read(cx).device_transport.clone() {
+                                device.start_sign_in();
+                            }
+                        })),
+                    )
+                    .into_any_element(),
+            ),
+            _ => None,
+        };
+        let way_home = device_card.or_else(|| {
+            stalled
+                .then(|| self.state.read(cx).splash_way_home())
+                .flatten()
+                .map(|label| {
+                    super::connection_banner::banner_button("splash-way-home", label)
+                        .debug_selector(|| "shell/splash-way-home".into())
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.state.update(cx, |state, cx| state.leave_guest_org(cx))
+                        }))
+                        .into_any_element()
+                })
+        });
         let corners = gpui_kit::component::window_corner_radii(window, cx);
         self.splash.render(&phase, way_home, corners, cx)
     }
@@ -1588,6 +1680,32 @@ impl Render for AppShell {
                     banner,
                     rail_space(window_width),
                     cx.listener(|this, _, _, cx| {
+                        let device_action = {
+                            let state = this.state.read(cx);
+                            match &state.device_auth {
+                                session::DeviceAuthState::Prompt(prompt) => Some((
+                                    Some((
+                                        prompt.user_code.clone(),
+                                        prompt.verification_url.clone(),
+                                        state.store.clone(),
+                                    )),
+                                    None,
+                                )),
+                                session::DeviceAuthState::Failed(_) => {
+                                    Some((None, state.device_transport.clone()))
+                                }
+                                _ => None,
+                            }
+                        };
+                        if let Some((prompt_action, retry_device)) = device_action {
+                            if let Some((code, url, store)) = prompt_action {
+                                cx.write_to_clipboard(ClipboardItem::new_string(code));
+                                crate::external_browser::open_url(cx, &store, &url);
+                            } else if let Some(device) = retry_device {
+                                device.start_sign_in();
+                            }
+                            return;
+                        }
                         this.state.update(cx, |state, _| {
                             #[cfg(any(target_os = "linux", target_os = "macos"))]
                             {

@@ -97,12 +97,24 @@ pub fn skype_fetch_answer(answer: Value) -> ApiResponse {
 }
 
 impl CsaTransport for SkypeTokenTransport {
-    async fn send(&self, request: Request) -> Result<ApiResponse> {
+    async fn send(&self, mut request: Request) -> Result<ApiResponse> {
         if !may_carry_credentials(&request.url) {
             return Err(Error::UnexpectedAnswer(format!(
                 "refusing skype token request to {}",
                 request.url
             )));
+        }
+        if self.session.is_oauth() {
+            let info = crate::authz::get(&self.session).await?;
+            request
+                .headers
+                .push(("x-skypetoken".to_owned(), info.skype_token));
+            if let Some(chat_service) = info.chat_service {
+                request
+                    .headers
+                    .push(("x-csendpoint".to_owned(), chat_service));
+            }
+            return Ok(self.session.send(request, &self.scope).await?);
         }
         let answer = self
             .session

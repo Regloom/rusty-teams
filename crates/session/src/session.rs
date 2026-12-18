@@ -121,8 +121,13 @@ impl Session {
         config: SessionConfig,
     ) -> Result<Self> {
         transport.check().await?;
+        let native = if transport.is_oauth() {
+            NativeHttp::new(config.evaluate_timeout, MAX_DOWNLOAD_BYTES).map(Arc::new)
+        } else {
+            native_http(&config)
+        };
         Ok(Session {
-            native: native_http(&config),
+            native,
             tenant: None,
             transport,
             tabs: Self::page_connections(&config),
@@ -170,6 +175,11 @@ impl Session {
     /// The tenant set with [`Session::in_tenant`]; `None` is the account's home tenant.
     pub fn tenant(&self) -> Option<&str> {
         self.tenant.as_deref()
+    }
+
+    /// Whether this session uses a direct OAuth transport without browser tabs.
+    pub fn is_oauth(&self) -> bool {
+        self.transport.is_oauth()
     }
 
     pub async fn request(
@@ -271,15 +281,17 @@ impl Session {
             if unauthorized_first_try {
                 // A CAE-revoked token stays unexpired in the app cache, so only a refresh-token grant replaces it.
                 forced.arm();
-                if let Some(trace) = trace {
-                    trace.record(format!(
-                        "401: reload + {} s",
-                        seconds(self.config.unauthorized_reload_wait)
-                    ));
+                if !self.is_oauth() {
+                    if let Some(trace) = trace {
+                        trace.record(format!(
+                            "401: reload + {} s",
+                            seconds(self.config.unauthorized_reload_wait)
+                        ));
+                    }
+                    self.reload_all().await;
+                    sleep(self.config.unauthorized_reload_wait).await;
+                    self.drop_all().await;
                 }
-                self.reload_all().await;
-                sleep(self.config.unauthorized_reload_wait).await;
-                self.drop_all().await;
             }
             let mut retry = Vec::new();
             let mut throttled_any = false;
@@ -388,6 +400,19 @@ impl Session {
         requests: &[&Request],
         scope: &Scope,
     ) -> Result<(Vec<ApiResponse>, Path)> {
+        if self.is_oauth()
+            && let Some(native) = &self.native
+        {
+            let results = native
+                .run_oauth(
+                    self,
+                    requests,
+                    scope,
+                    self.force_refresh.load(Ordering::SeqCst) > 0,
+                )
+                .await?;
+            return Ok((results, Path::Native));
+        }
         if let Some(native) = &self.native
             && let Some(results) = native
                 .run(
