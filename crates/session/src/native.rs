@@ -43,15 +43,28 @@ struct HeldToken {
     forced: bool,
 }
 
+#[derive(Clone)]
+struct FailedLookup {
+    at: Instant,
+    forced: bool,
+    detail: Option<SharedFailure>,
+}
+
+#[derive(Clone)]
+enum SharedFailure {
+    LoginRequired(String),
+    NoFreshTokenDetail(String),
+}
+
 /// Sends requests from Rust; the app tab is asked only for an access token, which stays in memory until shortly before it expires.
 pub(crate) struct NativeHttp {
     client: reqwest::Client,
     tokens: Mutex<HashMap<TokenKey, HeldToken>>,
     /// One lookup per scope at a time: callers that miss together share its answer.
     lookups: Mutex<HashMap<TokenKey, Arc<tokio::sync::Mutex<()>>>>,
-    /// When a scope's last lookup failed, and whether it was forced: callers that queued behind
-    /// it share the failure instead of each running a full lookup in turn.
-    failed: Mutex<HashMap<TokenKey, (Instant, bool)>>,
+    /// When a scope's last lookup failed, whether it was forced, and its auth failure detail:
+    /// callers that queued behind it share the failure instead of each running a full lookup in turn.
+    failed: Mutex<HashMap<TokenKey, FailedLookup>>,
     max_bytes: u64,
 }
 
@@ -113,7 +126,8 @@ impl NativeHttp {
         force_refresh: bool,
         margin: Duration,
         lookup: F,
-        shared_failure: impl FnOnce() -> E,
+        describe_error: impl FnOnce(&E) -> Option<SharedFailure>,
+        shared_failure: impl FnOnce(Option<SharedFailure>) -> E,
     ) -> Result<(App, String), E>
     where
         F: FnOnce() -> Fut,
@@ -137,15 +151,16 @@ impl NativeHttp {
             trace_token("token cached");
             return Ok(held);
         }
-        let failed_while_queued = self
+        let prior_failure = self
             .failed
             .lock()
             .expect("failure lock")
             .get(&TokenKey::of(scope))
-            .is_some_and(|&(at, forced)| at >= asked && (forced || !force_refresh));
-        if failed_while_queued {
+            .filter(|failed| failed.at >= asked && (failed.forced || !force_refresh))
+            .cloned();
+        if let Some(failed) = prior_failure {
             trace_token("token lookup ahead failed");
-            return Err(shared_failure());
+            return Err(shared_failure(failed.detail));
         }
         match lookup().await {
             Ok((app, token)) => {
@@ -157,10 +172,15 @@ impl NativeHttp {
                 Ok((app, token))
             }
             Err(error) => {
-                self.failed
-                    .lock()
-                    .expect("failure lock")
-                    .insert(TokenKey::of(scope), (Instant::now(), force_refresh));
+                let detail = describe_error(&error);
+                self.failed.lock().expect("failure lock").insert(
+                    TokenKey::of(scope),
+                    FailedLookup {
+                        at: Instant::now(),
+                        forced: force_refresh,
+                        detail,
+                    },
+                );
                 Err(error)
             }
         }
@@ -184,12 +204,37 @@ impl NativeHttp {
                 _ => Err(crate::error::Error::Cdp("token lookup gave no text".into())),
             }
         };
-        let shared_failure = || crate::error::Error::NoFreshToken {
-            scope: scope.to_string(),
-            detail: " (the lookup just before failed)".into(),
+        let describe_error = |error: &crate::error::Error| match error {
+            crate::error::Error::LoginRequired(message) => {
+                Some(SharedFailure::LoginRequired(message.clone()))
+            }
+            crate::error::Error::NoFreshToken { detail, .. } => {
+                Some(SharedFailure::NoFreshTokenDetail(detail.clone()))
+            }
+            _ => None,
+        };
+        let shared_failure = |detail: Option<SharedFailure>| match detail {
+            Some(SharedFailure::LoginRequired(message)) => {
+                crate::error::Error::LoginRequired(message)
+            }
+            Some(SharedFailure::NoFreshTokenDetail(detail)) => crate::error::Error::NoFreshToken {
+                scope: scope.to_string(),
+                detail,
+            },
+            None => crate::error::Error::NoFreshToken {
+                scope: scope.to_string(),
+                detail: " (the lookup just before failed)".into(),
+            },
         };
         let (_, token) = self
-            .single_flight(scope, force_refresh, margin, lookup, shared_failure)
+            .single_flight(
+                scope,
+                force_refresh,
+                margin,
+                lookup,
+                describe_error,
+                shared_failure,
+            )
             .await?;
         Ok(token)
     }
@@ -259,7 +304,7 @@ impl NativeHttp {
         };
         // A token without a readable expiry is a lookup that worked, so it is not shared as a
         // failure, but it is not held either, and the page path sends the requests instead.
-        self.single_flight(scope, force_refresh, margin, lookup, || ())
+        self.single_flight(scope, force_refresh, margin, lookup, |_| None, |_| ())
             .await
             .ok()
             .filter(|(_, token)| usable_until(token, margin).is_some())
