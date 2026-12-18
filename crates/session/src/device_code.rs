@@ -51,10 +51,27 @@ struct DeviceCodeResponse {
     verification_url: Option<String>,
     #[serde(default)]
     verification_uri: Option<String>,
-    #[serde(default = "default_interval")]
+    #[serde(default = "default_interval", deserialize_with = "de_u64_or_string")]
     interval: u64,
-    #[serde(default = "default_expires_in")]
+    #[serde(default = "default_expires_in", deserialize_with = "de_u64_or_string")]
     expires_in: u64,
+}
+
+fn de_u64_or_string<'de, D>(deserializer: D) -> std::result::Result<u64, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    match value {
+        serde_json::Value::Number(n) => n
+            .as_u64()
+            .ok_or_else(|| serde::de::Error::custom("invalid integer")),
+        serde_json::Value::String(s) => s
+            .trim()
+            .parse::<u64>()
+            .map_err(|_| serde::de::Error::custom("invalid integer string")),
+        _ => Err(serde::de::Error::custom("expected integer or string")),
+    }
 }
 
 fn default_interval() -> u64 {
@@ -124,9 +141,28 @@ impl DeviceCodeTransport {
         self.inner.state_tx.borrow().clone()
     }
 
-    /// Starts a fresh device-code sign-in flow if one is not already active.
+    /// Starts a fresh device-code sign-in flow on the current Tokio runtime if one is not already active.
     pub fn start_sign_in(&self) {
-        self.ensure_device_code_flow();
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            self.start_sign_in_on(&handle);
+        }
+    }
+
+    /// Starts a fresh device-code sign-in flow on `handle` if one is not already active.
+    pub fn start_sign_in_on(&self, handle: &tokio::runtime::Handle) {
+        if self
+            .inner
+            .sign_in_active
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_err()
+        {
+            return;
+        }
+        let this = self.clone();
+        handle.spawn(async move {
+            this.run_device_code_flow().await;
+            this.inner.sign_in_active.store(false, Ordering::SeqCst);
+        });
     }
 
     /// Clears the in-memory and stored refresh token and starts a new sign-in flow.
@@ -172,19 +208,7 @@ impl DeviceCodeTransport {
     }
 
     fn ensure_device_code_flow(&self) {
-        if self
-            .inner
-            .sign_in_active
-            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .is_err()
-        {
-            return;
-        }
-        let this = self.clone();
-        tokio::spawn(async move {
-            this.run_device_code_flow().await;
-            this.inner.sign_in_active.store(false, Ordering::SeqCst);
-        });
+        self.start_sign_in();
     }
 
     async fn run_device_code_flow(&self) {
@@ -600,8 +624,8 @@ mod tests {
                         "device_code": "dc-123",
                         "user_code": "ABCD1234",
                         "verification_url": "https://login.microsoft.com/device",
-                        "interval": 1,
-                        "expires_in": 60
+                        "interval": "1",
+                        "expires_in": "60"
                     })
                     .to_string(),
                 );
