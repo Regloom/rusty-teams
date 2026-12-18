@@ -1507,7 +1507,7 @@ impl AppShell {
                         )
                         .on_click(cx.listener(|this, _, _, cx| {
                             if let Some(device) = this.state.read(cx).device_transport.clone() {
-                                device.start_sign_in();
+                                device.start_sign_in_on(&app_base::runtime::handle());
                             }
                         })),
                     )
@@ -1702,7 +1702,7 @@ impl Render for AppShell {
                                 cx.write_to_clipboard(ClipboardItem::new_string(code));
                                 crate::external_browser::open_url(cx, &store, &url);
                             } else if let Some(device) = retry_device {
-                                device.start_sign_in();
+                                device.start_sign_in_on(&app_base::runtime::handle());
                             }
                             return;
                         }
