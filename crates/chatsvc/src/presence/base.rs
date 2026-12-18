@@ -59,6 +59,13 @@ pub async fn resolve(session: &Session) -> PresenceEndpoint {
 }
 
 async fn discover(session: &Session) -> Option<PresenceEndpoint> {
+    if session.is_oauth() {
+        let info = crate::authz::get(session).await.ok()?;
+        return endpoint_from_answer(&json!({
+            "afd": info.presence_ups,
+            "direct": info.unified_presence,
+        }));
+    }
     let scope = Scope::new("https://api.spaces.skype.com", "authorization.readwrite");
     let answer = session
         .run_with_token(App::Teams, &scope, DISCOVER_BODY, &json!({}), false)

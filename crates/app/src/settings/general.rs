@@ -588,14 +588,20 @@ fn sign_in_browser_row() -> AnyElement {
         ),
         None => tr("settings.general.sign_in_browser_automatic"),
     };
-    let options = std::iter::once((SignInBrowser::Automatic, automatic_label)).chain(
-        INSTALLED.iter().map(|browser| {
-            (
-                SignInBrowser::Program(browser.path.clone()),
-                browser.name.clone(),
-            )
-        }),
-    );
+    let options = [
+        (SignInBrowser::Automatic, automatic_label),
+        (
+            SignInBrowser::Browserless,
+            tr("settings.general.sign_in_browser_browserless"),
+        ),
+    ]
+    .into_iter()
+    .chain(INSTALLED.iter().map(|browser| {
+        (
+            SignInBrowser::Program(browser.path.clone()),
+            browser.name.clone(),
+        )
+    }));
     let mut current_label = None;
     let choices: Vec<Choice> = options
         .map(|(option, label)| {

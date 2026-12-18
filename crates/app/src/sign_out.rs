@@ -217,6 +217,11 @@ fn remove_account(account: &Account, data_dir: &Path) -> Vec<String> {
         }
     }
     remove_calendar_credentials(&account_paths(data_dir));
+    if let Err(error) = crate::oauth_credentials::delete_refresh_token(account) {
+        app_base::diagnostics::record(format!(
+            "sign-out: OAuth refresh token not removed: {error}"
+        ));
+    }
     // Listed after the caches were read: opening one may have left its journal files.
     let mut targets = account_paths(data_dir);
     #[cfg(any(target_os = "linux", target_os = "macos"))]

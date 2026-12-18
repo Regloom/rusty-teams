@@ -209,6 +209,11 @@ impl AppState {
                 }
                 offline.then_some(BannerKind::Offline)
             }
+        } else if matches!(
+            self.device_auth,
+            session::DeviceAuthState::Prompt(_) | session::DeviceAuthState::Failed(_)
+        ) {
+            Some(BannerKind::SignIn)
         } else {
             banner_kind(&self.connection, self.live, &self.browser_sign_in)
         };
@@ -235,6 +240,30 @@ impl AppState {
 
     pub fn connection_banner_text(&self) -> Option<BannerText> {
         let kind = self.connection_banner.visible()?;
+        if kind == BannerKind::SignIn {
+            match &self.device_auth {
+                session::DeviceAuthState::Prompt(prompt) => {
+                    return Some(BannerText {
+                        text: format!(
+                            "Sign in at {} with code {}",
+                            prompt.verification_url, prompt.user_code
+                        ),
+                        detail: None,
+                        action: Some("Copy code & open".into()),
+                        leave: leave_label(kind, &self.orgs),
+                    });
+                }
+                session::DeviceAuthState::Failed(msg) => {
+                    return Some(BannerText {
+                        text: format!("Device sign-in failed: {msg}"),
+                        detail: None,
+                        action: Some("New code".into()),
+                        leave: leave_label(kind, &self.orgs),
+                    });
+                }
+                _ => {}
+            }
+        }
         let mut banner = banner_text(kind, self.last_sync);
         if let Some(detail) = sign_in_page_detail(kind, self.sign_in_host.as_deref()) {
             banner.detail = Some(detail);

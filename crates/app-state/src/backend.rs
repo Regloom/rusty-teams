@@ -96,6 +96,8 @@ enum Resync {
 pub enum BackendEvent {
     Connection(ConnectionState),
     BrowserSignIn(BrowserSignInState),
+    /// Device-code OAuth state when running in browserless mode.
+    DeviceAuth(session::DeviceAuthState),
     /// The host of the page the managed sign-in window shows, while it is open.
     SignInHost(Option<String>),
     Engine(Arc<Engine>),
@@ -135,6 +137,7 @@ impl BackendEvent {
         match self {
             BackendEvent::Connection(_) => "Connection".into(),
             BackendEvent::BrowserSignIn(_) => "BrowserSignIn".into(),
+            BackendEvent::DeviceAuth(_) => "DeviceAuth".into(),
             BackendEvent::SignInHost(_) => "SignInHost".into(),
             BackendEvent::Engine(_) => "Engine".into(),
             BackendEvent::Calls(_) => "Calls".into(),

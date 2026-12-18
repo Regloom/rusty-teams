@@ -3,7 +3,7 @@ use std::time::Duration;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
-use session::{App, Scope, Session};
+use session::{App, Method, Request, Scope, Session};
 
 use crate::error::{Error, Result};
 use crate::links::{LinkImage, fetch_image_view, trusted_ams_image_url};
@@ -95,6 +95,21 @@ impl Ams {
         bytes: &[u8],
         filename: &str,
     ) -> Result<AmsImage> {
+        if self.session.is_oauth() {
+            return self
+                .upload_native(
+                    json!({
+                        "type": "pish/image",
+                        "permissions": { conversation_id: ["read"] },
+                        "sharingMode": "Inline",
+                        "filename": filename,
+                    }),
+                    "imgpsh",
+                    bytes,
+                )
+                .await
+                .and_then(|id| uploaded_image(&json!({ "id": id })));
+        }
         let arguments = json!({
             "base": AMS_BASE,
             "conversationId": conversation_id,
@@ -124,6 +139,19 @@ impl Ams {
     /// `avatar_fullsize_transparent`; those two take no upload). Answers the `avatar_fullsize` view the
     /// chat's `picture` property is set to.
     pub async fn upload_group_picture(&self, thread_id: &str, jpeg: &[u8]) -> Result<AmsImage> {
+        if self.session.is_oauth() {
+            return self
+                .upload_native(
+                    json!({
+                        "type": "avatar/group",
+                        "permissions": { thread_id: ["read"] },
+                    }),
+                    "avatar",
+                    jpeg,
+                )
+                .await
+                .and_then(|id| uploaded_group_picture(&json!({ "id": id })));
+        }
         let arguments = json!({
             "base": AMS_BASE,
             "conversationId": thread_id,
@@ -152,6 +180,26 @@ impl Ams {
             )));
         };
         let scope = Scope::new(CSA_RESOURCE, CSA_SCOPE);
+        if self.session.is_oauth() {
+            return fetch_image_view(url.as_str(), || async {
+                let info = crate::authz::get(&self.session).await?;
+                let req = Request::anonymous_binary_get(
+                    url.as_str(),
+                    vec![
+                        (
+                            "Authorization".to_owned(),
+                            format!("skype_token {}", info.skype_token),
+                        ),
+                        (
+                            "x-ms-client-version".to_owned(),
+                            "1415/1.0.0.2018090100".to_owned(),
+                        ),
+                    ],
+                );
+                Ok(self.session.send(req, &scope).await?)
+            })
+            .await;
+        }
         let args = json!({ "url": url.as_str() });
         fetch_image_view(url.as_str(), || async {
             let result = self
@@ -161,6 +209,60 @@ impl Ams {
             Ok(skype_fetch_answer(result))
         })
         .await
+    }
+
+    async fn upload_native(
+        &self,
+        create_body: Value,
+        content_slot: &str,
+        bytes: &[u8],
+    ) -> Result<String> {
+        let info = crate::authz::get(&self.session).await?;
+        let scope = Scope::new(CSA_RESOURCE, CSA_SCOPE);
+        let auth_header = format!("skype_token {}", info.skype_token);
+        let objects = format!("{AMS_BASE}v1/objects/");
+
+        let mut create_req = Request::get(&objects);
+        create_req.method = Method::Post;
+        create_req.body = Some(create_body);
+        create_req.anonymous = true;
+        create_req
+            .headers
+            .push(("Authorization".to_owned(), auth_header.clone()));
+        create_req.headers.push((
+            "x-ms-client-version".to_owned(),
+            "1415/1.0.0.2018090100".to_owned(),
+        ));
+        create_req
+            .headers
+            .push(("Accept".to_owned(), "application/json".to_owned()));
+        let created = self.session.send(create_req, &scope).await?;
+        ensure_success(&created)?;
+        let object_id = uploaded_object_id(&created.body)?;
+
+        let put_url = format!("{objects}{object_id}/content/{content_slot}");
+        let mut put_headers = vec![
+            ("Authorization".to_owned(), auth_header),
+            (
+                "x-ms-client-version".to_owned(),
+                "1415/1.0.0.2018090100".to_owned(),
+            ),
+            (
+                "Content-Type".to_owned(),
+                "application/octet-stream".to_owned(),
+            ),
+        ];
+        if !bytes.is_empty() {
+            put_headers.push((
+                "Content-Range".to_owned(),
+                format!("bytes 0-{}/{}", bytes.len() - 1, bytes.len()),
+            ));
+        }
+        let put_req =
+            Request::anonymous_bytes(Method::Put, put_url, put_headers, STANDARD.encode(bytes));
+        let stored = self.session.send(put_req, &scope).await?;
+        ensure_success(&stored)?;
+        Ok(object_id)
     }
 }
 
