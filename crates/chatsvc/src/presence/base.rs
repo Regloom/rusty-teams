@@ -59,7 +59,7 @@ pub async fn resolve(session: &Session) -> PresenceEndpoint {
 }
 
 async fn discover(session: &Session) -> Option<PresenceEndpoint> {
-    if session.is_oauth() {
+    if session.is_native() {
         let info = crate::authz::get(session).await.ok()?;
         return endpoint_from_answer(&json!({
             "afd": info.presence_ups,

@@ -1,5 +1,5 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
@@ -98,6 +98,12 @@ struct TokenSearch {
     ungranted: HashSet<App>,
 }
 
+static NEXT_CACHE_ID: AtomicU64 = AtomicU64::new(1);
+
+fn next_cache_id() -> u64 {
+    NEXT_CACHE_ID.fetch_add(1, Ordering::Relaxed)
+}
+
 #[derive(Clone)]
 pub struct Session {
     pub(crate) transport: Arc<dyn Transport>,
@@ -110,6 +116,7 @@ pub struct Session {
     /// Scope -> lock held by the one caller that reloads and waits for its token.
     token_waits: Arc<std::sync::Mutex<HashMap<String, Arc<Mutex<()>>>>>,
     native: Option<Arc<NativeHttp>>,
+    cache_id: u64,
     tenant: Option<Arc<str>>,
 }
 
@@ -134,6 +141,7 @@ impl Session {
         };
         Ok(Session {
             native,
+            cache_id: next_cache_id(),
             tenant: None,
             transport,
             tabs: Self::page_connections(&config),
@@ -170,6 +178,7 @@ impl Session {
     pub fn in_tenant(&self, tenant_id: &str) -> Session {
         Session {
             native: native_http(&self.config),
+            cache_id: next_cache_id(),
             force_refresh: Arc::new(AtomicUsize::new(0)),
             no_token_until: Arc::default(),
             token_waits: Arc::default(),
@@ -186,6 +195,17 @@ impl Session {
     /// Whether this session uses a direct OAuth transport without browser tabs.
     pub fn is_oauth(&self) -> bool {
         self.transport.is_oauth()
+    }
+
+    /// Whether this session sends eligible work requests from Rust ([`SessionConfig::native_http`]).
+    pub fn is_native(&self) -> bool {
+        self.native.is_some()
+    }
+
+    /// Identifier shared by clones of the same session/tenant, distinct across [`Session::with_transport`]
+    /// and [`Session::in_tenant`]. Callers can key per-session caches by this value.
+    pub fn cache_id(&self) -> u64 {
+        self.cache_id
     }
 
     pub async fn request(
@@ -240,9 +260,14 @@ impl Session {
         let mut results: Vec<Option<ApiResponse>> = vec![None; requests.len()];
         let mut pending: Vec<usize> = Vec::with_capacity(requests.len());
         for (index, request) in requests.iter().enumerate() {
-            // Anonymous skips the host check, so it may only stay anonymous while no token rides in the body.
+            // Anonymous skips the host check, so it may only stay anonymous while no token rides in the body or headers.
+            let has_auth_header = request
+                .headers
+                .iter()
+                .any(|(name, _)| crate::native::is_credential_header(name));
             let allowed = if request.anonymous {
                 request.body_tokens.is_empty()
+                    && (!has_auth_header || may_carry_credentials(&request.url))
             } else {
                 may_carry_credentials(&request.url)
             };
@@ -286,8 +311,13 @@ impl Session {
                 trace.finish(&statuses, path == Path::Page);
                 trace.set_phase(Phase::RetryWait);
             }
-            let unauthorized_first_try =
-                attempt == 0 && answers.iter().any(|answer| answer.status == 401);
+            // Only non-anonymous 401s reflect a stale AAD bearer managed by Session;
+            // anonymous requests (such as AMS with skype_token) handle their own 401 retry.
+            let unauthorized_first_try = attempt == 0
+                && pending
+                    .iter()
+                    .zip(&answers)
+                    .any(|(&index, answer)| !requests[index].anonymous && answer.status == 401);
             if unauthorized_first_try {
                 // A CAE-revoked token stays unexpired in the app cache, so only a refresh-token grant replaces it.
                 forced.arm();
@@ -307,7 +337,8 @@ impl Session {
             let mut throttled_any = false;
             for (&index, answer) in pending.iter().zip(answers) {
                 throttled_any |= answer.status == 429;
-                let throttled = answer.status == 429 || (attempt == 0 && answer.status == 401);
+                let throttled = answer.status == 429
+                    || (attempt == 0 && !requests[index].anonymous && answer.status == 401);
                 results[index] = Some(answer);
                 if throttled {
                     retry.push(index);
@@ -967,6 +998,56 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(answers[0].status, 0);
+    }
+
+    #[tokio::test]
+    async fn an_anonymous_request_with_auth_headers_is_refused_for_foreign_hosts() {
+        let session =
+            Session::with_transport(Arc::new(HoldRecorder::default()), SessionConfig::default())
+                .await
+                .unwrap();
+        let req_auth = Request::anonymous_binary_get(
+            "https://evil.example/v1/objects/1/views/imgo",
+            vec![("Authorization".into(), "skype_token secret".into())],
+        );
+        let req_skype = Request::anonymous_binary_get(
+            "https://evil.example/v1/objects/1/views/imgo",
+            vec![("x-skypetoken".into(), "secret".into())],
+        );
+        let answers = session
+            .batch(&[req_auth, req_skype], &Scope::graph("x"))
+            .await
+            .unwrap();
+        assert_eq!(answers[0].status, 0);
+        assert_eq!(answers[1].status, 0);
+    }
+
+    #[tokio::test]
+    async fn session_cache_id_tracks_session_and_tenant_boundaries() {
+        let mut config = SessionConfig::default();
+        config.native_http = true;
+        let first = Session::with_transport(Arc::new(HoldRecorder::default()), config.clone())
+            .await
+            .unwrap();
+        let second = Session::with_transport(Arc::new(HoldRecorder::default()), config)
+            .await
+            .unwrap();
+        assert!(first.is_native());
+        assert_eq!(first.cache_id(), first.clone().cache_id());
+        assert_eq!(
+            first.cache_id(),
+            first.with_independent_page_queue().cache_id()
+        );
+        assert_ne!(first.cache_id(), second.cache_id());
+        assert_ne!(first.cache_id(), first.in_tenant("guest-tenant").cache_id());
+
+        let personal = Session::with_transport(
+            Arc::new(HoldRecorder::default()),
+            SessionConfig::for_personal(),
+        )
+        .await
+        .unwrap();
+        assert!(!personal.is_native());
     }
 
     #[tokio::test]
