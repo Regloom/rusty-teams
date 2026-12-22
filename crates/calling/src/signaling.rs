@@ -17,7 +17,7 @@ use crate::transfer::{self, TransferTarget};
 use crate::trouter_events::{CallbackLinks, acceptance_links, acknowledgement_links};
 use crate::video_layout::MediaDescription;
 
-pub const EPCONV_URL: &str = "https://api-emea.flightproxy.teams.microsoft.com/api/v2/epconv";
+pub const EPCONV_URL: &str = chatsvc::endpoints::DEFAULT_CONVERSATION_SERVICE;
 pub const ECHO_BOT_MRI: &str = "28:cf28171e-fcfd-47e4-a1d6-79460b0b3ca0";
 pub const CHATSVC_REGION: &str = "emea";
 const CLIENT_HEADER: &str = "SkypeSpaces/1415/26091712213/os=windows; osVer=NT 10.0; deviceType=computer; browser=chrome; browserVer=155.0.0.0/TsCallingVersion=2026.36.01.5/Ovb=97a9cc3f0dd74681da27f28dfcebcf05da30ef6e";
@@ -27,7 +27,10 @@ const ENDPOINT_CAPABILITIES: u64 = 73463;
 const ONE_TO_ONE_THREAD_SUFFIX: &str = "@unq.gbl.spaces";
 const DIRECT_REQUIRED_FEATURES: &str = "nonByPass";
 const CLIENT_ENDPOINT_CAPABILITIES: u64 = 47150826;
-const TEAMS_HOSTS: [HostRule; 1] = [HostRule::Domain("teams.microsoft.com")];
+const TEAMS_HOSTS: [HostRule; 2] = [
+    HostRule::Domain("teams.microsoft.com"),
+    HostRule::Domain("teams.microsoft.us"),
+];
 const BACKEND_SUFFIX: &str = ".skype.com";
 const AUTHZ_SCOPE_NAME: &str = "authorization.readwrite";
 const FLIGHTPROXY_EP: &str = "https://api.flightproxy.teams.microsoft.com/api/v2/ep";
@@ -62,7 +65,6 @@ const CALL_LINK_NAMES: [&str; 5] = [
     "redirection",
     "end",
 ];
-const AUDIO_MODALITIES: [&str; 1] = ["Audio"];
 pub(crate) const MEETING_MESSAGE_ID: &str = "0";
 const RAISE_HANDS: &str = "raiseHands";
 const CANCEL_CODE: i64 = 487;
@@ -165,6 +167,15 @@ fn plain_https(url: &str) -> Result<Url> {
         .ok_or_else(|| Error::Signaling("link is not plain https".into()))
 }
 
+fn trusted_epconv_url(url: String) -> String {
+    let cleaned = url.trim_end_matches('/').to_owned();
+    if ensure_teams_url(&cleaned).is_ok() && cleaned.to_ascii_lowercase().contains("/epconv") {
+        cleaned
+    } else {
+        EPCONV_URL.to_owned()
+    }
+}
+
 /// Bearer requests only go to Teams hosts; links come from server answers.
 pub fn ensure_teams_url(url: &str) -> Result<()> {
     trusted_teams_url(url).map(|_| ())
@@ -251,6 +262,7 @@ pub struct Signaling {
     timeline: Timeline,
     endpoint_state_sequence: std::sync::atomic::AtomicU32,
     state_sequence: std::sync::atomic::AtomicU32,
+    epconv_url: String,
 }
 
 pub struct Invitation<'a> {
@@ -301,6 +313,16 @@ impl Signaling {
         routing: TenantRouting,
         timeline: Timeline,
     ) -> Self {
+        Self::with_epconv(session, poll_session, routing, timeline, EPCONV_URL)
+    }
+
+    pub fn with_epconv(
+        session: Session,
+        poll_session: Session,
+        routing: TenantRouting,
+        timeline: Timeline,
+        epconv_url: impl Into<String>,
+    ) -> Self {
         Signaling {
             session,
             poll_session,
@@ -309,6 +331,7 @@ impl Signaling {
             timeline,
             endpoint_state_sequence: std::sync::atomic::AtomicU32::new(2),
             state_sequence: std::sync::atomic::AtomicU32::new(0),
+            epconv_url: trusted_epconv_url(epconv_url.into()),
         }
     }
 
@@ -453,7 +476,7 @@ impl Signaling {
             .send_traced(
                 "POST epconv",
                 Method::Post,
-                EPCONV_URL,
+                &self.epconv_url,
                 epconv_body(invitation),
             )
             .await?;
@@ -468,7 +491,12 @@ impl Signaling {
     ) -> Result<Conversation> {
         let body = subscribe_body(from, callbacks, meeting);
         let response = self
-            .send_traced("POST epconv subscribe", Method::Post, EPCONV_URL, body)
+            .send_traced(
+                "POST epconv subscribe",
+                Method::Post,
+                &self.epconv_url,
+                body,
+            )
             .await?;
         conversation_from(&response.body)
     }
@@ -482,7 +510,7 @@ impl Signaling {
     ) -> Result<(MeetingTarget, Conversation)> {
         let body = crate::join::resolve_body(from, callbacks, meeting_data);
         let response = self
-            .send_traced("POST epconv resolve", Method::Post, EPCONV_URL, body)
+            .send_traced("POST epconv resolve", Method::Post, &self.epconv_url, body)
             .await?;
         let target = crate::join::target_from_answer(&response.body, meeting_data)?;
         Ok((target, conversation_from(&response.body)?))
@@ -913,6 +941,7 @@ impl Signaling {
                 captions::COMMAND_SCRIPT,
                 &arguments,
                 false,
+                true,
             )
             .await?;
         let status = answer["status"].as_u64().unwrap_or_default();
@@ -1446,13 +1475,17 @@ pub fn escalation_answer_body(
     callbacks: &CallbackLinks,
     answer_sdp: &str,
     media_leg_id: &str,
+    sharing: bool,
 ) -> Value {
     // A mixer re-offer during hold must not advertise Audio alongside an
-    // answer with every media direction inactive.
-    let modalities: &[&str] = if crate::hold::is_hold(answer_sdp).unwrap_or(false) {
-        &[]
+    // answer with every media direction inactive. Otherwise, like the Teams web
+    // client, a media answer says we view screen shares, or that we share while
+    // our own share runs. Without `ScreenViewer` the mixer accepts a screen
+    // source request but forwards no screen video.
+    let modalities = if crate::hold::is_hold(answer_sdp).unwrap_or(false) {
+        Vec::new()
     } else {
-        &AUDIO_MODALITIES
+        crate::hold::offer_modalities(false, sharing)
     };
     json!({
         "mediaAnswer": {
@@ -1714,7 +1747,9 @@ pub async fn find_echo_bot_thread(
         format!("19:{self_object_id}_{bot_id}@unq.gbl.spaces"),
         format!("19:{bot_id}_{self_object_id}@unq.gbl.spaces"),
     ] {
-        let url = chatsvc::conversations::thread_url(CHATSVC_REGION, &thread_id);
+        let url = chatsvc::endpoints::resolve(session).await.rewrite_url(
+            &chatsvc::conversations::thread_url(CHATSVC_REGION, &thread_id),
+        );
         let response = session
             .batch(&[Request::get(url)], &ic3_scope())
             .await?
@@ -1888,6 +1923,20 @@ mod tests {
             .is_ok()
         );
         assert!(ensure_teams_url(EPCONV_URL).is_ok());
+        assert!(
+            ensure_teams_url("https://api-amer.flightproxy.teams.microsoft.com/api/v2/epconv")
+                .is_ok()
+        );
+        assert_eq!(
+            trusted_epconv_url(
+                "https://api-amer.flightproxy.teams.microsoft.com/api/v2/epconv/".into()
+            ),
+            "https://api-amer.flightproxy.teams.microsoft.com/api/v2/epconv"
+        );
+        assert_eq!(
+            trusted_epconv_url("https://evil.example/api/v2/epconv".into()),
+            EPCONV_URL
+        );
         assert!(ensure_teams_url("https://teams.microsoft.com/trap/tokens").is_ok());
         assert!(ensure_teams_url("https://conv-euno-06-prod-aks.conv.skype.com/conv/1").is_err());
         assert!(ensure_teams_url("https://evil.example/?x=.teams.microsoft.com").is_err());
@@ -2408,16 +2457,42 @@ mod tests {
                 .ends_with("/call/rejection/")
         );
         let active = "v=0\r\nm=audio 9 RTP/SAVP 111\r\na=sendrecv\r\n";
-        let answer = escalation_answer_body(&from, &callbacks, active, "AB");
-        assert_eq!(answer["mediaAnswer"]["callModalities"], json!(["Audio"]));
-        let held =
-            escalation_answer_body(&from, &callbacks, &crate::hold::all_inactive(active), "AB");
+        let answer = escalation_answer_body(&from, &callbacks, active, "AB", false);
+        assert_eq!(
+            answer["mediaAnswer"]["callModalities"],
+            json!(["Audio", "ScreenViewer"])
+        );
+        let held = escalation_answer_body(
+            &from,
+            &callbacks,
+            &crate::hold::all_inactive(active),
+            "AB",
+            false,
+        );
         assert_eq!(held["mediaAnswer"]["callModalities"], json!([]));
         assert!(
             answer["mediaAnswer"]["links"]["mediaAcknowledgement"]
                 .as_str()
                 .unwrap()
                 .ends_with("/call/mediaAcknowledgement/")
+        );
+    }
+
+    #[test]
+    fn an_escalation_answer_says_it_views_screen_shares() {
+        let answer = escalation_answer_body(&from(), &callbacks(), "v=0\r\n", "AB", false);
+        assert_eq!(
+            answer["mediaAnswer"]["callModalities"],
+            json!(["Audio", "ScreenViewer"])
+        );
+    }
+
+    #[test]
+    fn an_escalation_answer_while_we_share_says_it_shares() {
+        let answer = escalation_answer_body(&from(), &callbacks(), "v=0\r\n", "AB", true);
+        assert_eq!(
+            answer["mediaAnswer"]["callModalities"],
+            json!(["Audio", "ScreenSharer"])
         );
     }
 

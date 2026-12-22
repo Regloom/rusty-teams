@@ -40,12 +40,20 @@ pub struct AmsImage {
 }
 
 pub fn full_size_url(object_id: &str) -> String {
-    format!("{AMS_BASE}v1/objects/{object_id}{FULL_SIZE_VIEW}")
+    full_size_url_on(AMS_BASE, object_id)
+}
+
+fn full_size_url_on(base: &str, object_id: &str) -> String {
+    format!("{base}v1/objects/{object_id}{FULL_SIZE_VIEW}")
 }
 
 /// The view a group chat's `picture` thread property points at.
 pub fn group_picture_url(object_id: &str) -> String {
-    format!("{AMS_BASE}v1/objects/{object_id}{GROUP_PICTURE_VIEW}")
+    group_picture_url_on(AMS_BASE, object_id)
+}
+
+fn group_picture_url_on(base: &str, object_id: &str) -> String {
+    format!("{base}v1/objects/{object_id}{GROUP_PICTURE_VIEW}")
 }
 
 pub(crate) fn uploaded_object_id(body: &Value) -> Result<String> {
@@ -62,20 +70,30 @@ pub(crate) fn uploaded_object_id(body: &Value) -> Result<String> {
     Ok(object_id.to_owned())
 }
 
-fn uploaded_image(body: &Value) -> Result<AmsImage> {
+fn uploaded_image_on(base: &str, body: &Value) -> Result<AmsImage> {
     let object_id = uploaded_object_id(body)?;
     Ok(AmsImage {
-        url: full_size_url(&object_id),
+        url: full_size_url_on(base, &object_id),
         object_id,
     })
 }
 
-fn uploaded_group_picture(body: &Value) -> Result<AmsImage> {
+fn uploaded_group_picture_on(base: &str, body: &Value) -> Result<AmsImage> {
     let object_id = uploaded_object_id(body)?;
     Ok(AmsImage {
-        url: group_picture_url(&object_id),
+        url: group_picture_url_on(base, &object_id),
         object_id,
     })
+}
+
+#[cfg(test)]
+fn uploaded_image(body: &Value) -> Result<AmsImage> {
+    uploaded_image_on(AMS_BASE, body)
+}
+
+#[cfg(test)]
+fn uploaded_group_picture(body: &Value) -> Result<AmsImage> {
+    uploaded_group_picture_on(AMS_BASE, body)
 }
 
 pub struct Ams {
@@ -96,9 +114,15 @@ impl Ams {
         bytes: &[u8],
         filename: &str,
     ) -> Result<AmsImage> {
-        if self.session.is_native() {
+        let endpoints = crate::endpoints::resolve(&self.session).await;
+        let base = endpoints.ams_base();
+        if self.session.is_native()
+            && let Some(authz_urls) = endpoints.authz_urls()
+        {
             let object_id = self
                 .upload_native(
+                    &base,
+                    &authz_urls,
                     json!({
                         "type": "pish/image",
                         "permissions": { conversation_id: ["read"] },
@@ -109,10 +133,10 @@ impl Ams {
                     bytes,
                 )
                 .await?;
-            return uploaded_image(&json!({ "id": object_id }));
+            return uploaded_image_on(&base, &json!({ "id": object_id }));
         }
         let arguments = json!({
-            "base": AMS_BASE,
+            "base": base,
             "conversationId": conversation_id,
             "filename": filename,
             "base64": STANDARD.encode(bytes),
@@ -128,6 +152,7 @@ impl Ams {
                 &arguments,
                 false,
                 upload_allowance(bytes),
+                true,
             )
         };
         let mut answer = skype_fetch_answer(upload().await?);
@@ -136,7 +161,7 @@ impl Ams {
             answer = skype_fetch_answer(upload().await?);
         }
         ensure_success(&answer)?;
-        uploaded_image(&answer.body)
+        uploaded_image_on(&base, &answer.body)
     }
 
     /// Teams' group chat picture: one `avatar/group` object readable by the chat's members, the picture
@@ -144,9 +169,15 @@ impl Ams {
     /// `avatar_fullsize_transparent`; those two take no upload). Answers the `avatar_fullsize` view the
     /// chat's `picture` property is set to.
     pub async fn upload_group_picture(&self, thread_id: &str, jpeg: &[u8]) -> Result<AmsImage> {
-        if self.session.is_native() {
+        let endpoints = crate::endpoints::resolve(&self.session).await;
+        let base = endpoints.ams_base();
+        if self.session.is_native()
+            && let Some(authz_urls) = endpoints.authz_urls()
+        {
             let object_id = self
                 .upload_native(
+                    &base,
+                    &authz_urls,
                     json!({
                         "type": "avatar/group",
                         "permissions": { thread_id: ["read"] },
@@ -155,10 +186,10 @@ impl Ams {
                     jpeg,
                 )
                 .await?;
-            return uploaded_group_picture(&json!({ "id": object_id }));
+            return uploaded_group_picture_on(&base, &json!({ "id": object_id }));
         }
         let arguments = json!({
-            "base": AMS_BASE,
+            "base": base,
             "conversationId": thread_id,
             "jpeg": STANDARD.encode(jpeg),
         });
@@ -170,11 +201,12 @@ impl Ams {
                 GROUP_PICTURE_BODY,
                 &arguments,
                 false,
+                true,
             )
             .await?;
         let answer = skype_fetch_answer(answer);
         ensure_success(&answer)?;
-        uploaded_group_picture(&answer.body)
+        uploaded_group_picture_on(&base, &answer.body)
     }
 
     /// Reads an AMS image view such as `.../v1/objects/{id}/views/imgo` with the Skype token.
@@ -185,9 +217,12 @@ impl Ams {
             )));
         };
         let scope = Scope::new(CSA_RESOURCE, CSA_SCOPE);
-        if self.session.is_native() {
+        if self.session.is_native()
+            && let Some(authz_urls) = crate::endpoints::resolve(&self.session).await.authz_urls()
+        {
             return fetch_image_view(url.as_str(), || async {
-                self.download_native(url.as_str(), &scope).await
+                self.download_native(url.as_str(), &scope, &authz_urls)
+                    .await
             })
             .await;
         }
@@ -195,22 +230,29 @@ impl Ams {
         fetch_image_view(url.as_str(), || async {
             let result = self
                 .session
-                .run_with_token(App::Teams, &scope, DOWNLOAD_BODY, &args, false)
+                .run_with_token(App::Teams, &scope, DOWNLOAD_BODY, &args, false, false)
                 .await?;
             Ok(skype_fetch_answer(result))
         })
         .await
     }
 
-    async fn download_native(&self, url: &str, scope: &Scope) -> Result<session::ApiResponse> {
+    async fn download_native(
+        &self,
+        url: &str,
+        scope: &Scope,
+        authz_urls: &[String],
+    ) -> Result<session::ApiResponse> {
+        // Keep the same CSA sign-in gate as the page path (hits NativeHttp's RAM cache while signed in).
+        let _ = self.session.access_token(App::Teams, scope, false).await?;
         for attempt in 0..2 {
-            let info = crate::authz::get(&self.session).await?;
+            let (skype_token, _) = crate::authz::skype_token(&self.session, authz_urls).await?;
             let req = Request::anonymous_binary_get(
                 url,
                 vec![
                     (
                         "Authorization".to_owned(),
-                        format!("skype_token {}", info.skype_token),
+                        format!("skype_token {skype_token}"),
                     ),
                     (
                         "x-ms-client-version".to_owned(),
@@ -219,9 +261,11 @@ impl Ams {
                 ],
             );
             let answer = self.session.batch(&[req], scope).await?.remove(0);
-            if answer.status == 401 && attempt == 0 {
-                crate::authz::invalidate(&self.session, &info.skype_token).await;
-                continue;
+            if answer.status == 401 {
+                crate::authz::invalidate(&self.session, &skype_token).await;
+                if attempt == 0 {
+                    continue;
+                }
             }
             return Ok(answer);
         }
@@ -230,22 +274,27 @@ impl Ams {
 
     async fn upload_native(
         &self,
+        base: &str,
+        authz_urls: &[String],
         create_body: Value,
         content_slot: &str,
         bytes: &[u8],
     ) -> Result<String> {
         let scope = Scope::new(CSA_RESOURCE, CSA_SCOPE);
-        let objects = format!("{AMS_BASE}v1/objects/");
+        // Keep the same CSA sign-in gate as the page path (hits NativeHttp's RAM cache while signed in).
+        let _ = self.session.access_token(App::Teams, &scope, false).await?;
+        let objects = format!("{base}v1/objects/");
         let mut created = None;
+        let mut created_with = None;
         for attempt in 0..2 {
-            let info = crate::authz::get(&self.session).await?;
+            let (skype_token, _) = crate::authz::skype_token(&self.session, authz_urls).await?;
             let mut create_req = Request::get(&objects);
             create_req.method = Method::Post;
             create_req.body = Some(create_body.clone());
             create_req.anonymous = true;
             create_req.headers.push((
                 "Authorization".to_owned(),
-                format!("skype_token {}", info.skype_token),
+                format!("skype_token {skype_token}"),
             ));
             create_req.headers.push((
                 "x-ms-client-version".to_owned(),
@@ -255,26 +304,39 @@ impl Ams {
                 .headers
                 .push(("Accept".to_owned(), "application/json".to_owned()));
             let answer = self.session.batch(&[create_req], &scope).await?.remove(0);
-            if answer.status == 401 && attempt == 0 {
-                crate::authz::invalidate(&self.session, &info.skype_token).await;
-                continue;
+            if answer.status == 401 {
+                crate::authz::invalidate(&self.session, &skype_token).await;
+                if attempt == 0 {
+                    continue;
+                }
             }
             created = Some(answer);
+            created_with = Some(skype_token);
             break;
         }
         let created = created.expect("loop ran at least once");
         ensure_success(&created)?;
         let object_id = uploaded_object_id(&created.body)?;
+        // Reuse the credential that created the object. A second authz lookup can fail after
+        // AMS already accepted the object, and a token with no reusable expiry would force that lookup.
+        let mut skype_token = created_with.expect("create stored its skype token");
 
         let put_url = format!("{objects}{object_id}/content/{content_slot}");
         let encoded = STANDARD.encode(bytes);
         let mut stored = None;
         for attempt in 0..2 {
-            let info = crate::authz::get(&self.session).await?;
+            if attempt > 0 {
+                // The page path's image retry runs the CSA token lookup again before a new
+                // create. Reuse of the object is fine; a content PUT after 401 still needs
+                // that same sign-in gate, including after reconnect advanced the Skype cache.
+                let _ = self.session.access_token(App::Teams, &scope, false).await?;
+                let (fresh, _) = crate::authz::skype_token(&self.session, authz_urls).await?;
+                skype_token = fresh;
+            }
             let mut put_headers = vec![
                 (
                     "Authorization".to_owned(),
-                    format!("skype_token {}", info.skype_token),
+                    format!("skype_token {skype_token}"),
                 ),
                 (
                     "x-ms-client-version".to_owned(),
@@ -298,9 +360,11 @@ impl Ams {
                 encoded.clone(),
             );
             let answer = self.session.batch(&[put_req], &scope).await?.remove(0);
-            if answer.status == 401 && attempt == 0 {
-                crate::authz::invalidate(&self.session, &info.skype_token).await;
-                continue;
+            if answer.status == 401 {
+                crate::authz::invalidate(&self.session, &skype_token).await;
+                if attempt == 0 {
+                    continue;
+                }
             }
             stored = Some(answer);
             break;

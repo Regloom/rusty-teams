@@ -34,6 +34,8 @@ pub struct AccountSession {
     orgs: Orgs,
     /// The guest org the window showed when the app last ran; the home org is always loaded first.
     start_org: Option<app_base::orgs::Org>,
+    /// The account an automatic handoff expects the personal profile to be signed in with.
+    personal_account: Option<String>,
     database: Option<PathBuf>,
     #[cfg(windows)]
     os_sso: bool,
@@ -52,9 +54,11 @@ pub struct SessionEvents {
     receiver: mpsc::UnboundedReceiver<BackendEvent>,
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     browser: Option<crate::linux_browser::BrowserHost>,
+    #[cfg(windows)]
+    browser: Option<Arc<dyn crate::browser_control::BrowserControl>>,
     /// A guest org's events: the sign-in browser follows the home org, and only opens the
     /// guest org's own sign-in when Microsoft refuses it.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     guest: bool,
 }
 
@@ -73,6 +77,7 @@ impl AccountSession {
                     TeamsContext::Work
                 },
                 account_key: String::new(),
+                personal_account: None,
             }
         } else if arguments.personal {
             app_base::account_context::adopt_personal(&account, "")
@@ -91,6 +96,9 @@ impl AccountSession {
             }
         };
         let context = account_context.context;
+        let personal_account = (context == TeamsContext::Personal)
+            .then(|| account_context.personal_account.clone())
+            .flatten();
         // A refused consumer token on the work path left the Windows account signed in the work
         // profile. Start without OS single sign-on and drop that profile once, so Microsoft's
         // account picker shows instead of the same silent sign-in (issue #350). The personal path
@@ -158,6 +166,7 @@ impl AccountSession {
             context,
             orgs,
             start_org,
+            personal_account,
             database: arguments.database.clone(),
             #[cfg(windows)]
             os_sso,
@@ -239,6 +248,7 @@ impl AccountSession {
             !arguments.read_only && self.mode.capabilities().work_presence,
             user_activity::track(user_input.clone()),
             self.context,
+            self.personal_account.clone(),
             self.presence.clone(),
         );
         app_base::runtime::handle().spawn(async move {
@@ -276,6 +286,7 @@ impl AccountSession {
                     TeamsContext::Work => &session::App::ALL,
                     TeamsContext::Personal => &session::App::PERSONAL,
                 },
+                runtime: app_base::runtime::handle(),
             });
             self.task_dialog_host = Some(transport.clone());
             return transport;
@@ -340,13 +351,19 @@ impl AccountSession {
         }
         #[cfg(windows)]
         {
+            state.browser = self
+                .task_dialog_host
+                .clone()
+                .map(crate::webview_sign_in::WebViewSignIn::control);
             state.task_dialog_host = self.task_dialog_host;
         }
         Some(SessionEvents {
             receiver: self.events?,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             browser: self.browser,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            #[cfg(windows)]
+            browser: state.browser.clone(),
+            #[cfg(any(target_os = "linux", target_os = "macos", windows))]
             guest: false,
         })
     }
@@ -358,12 +375,15 @@ impl SessionEvents {
         #[cfg(any(target_os = "linux", target_os = "macos"))] browser: Option<
             crate::linux_browser::BrowserHost,
         >,
+        #[cfg(windows)] browser: Option<Arc<dyn crate::browser_control::BrowserControl>>,
     ) -> Option<SessionEvents> {
         Some(SessionEvents {
             receiver: receiver?,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             browser,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            #[cfg(windows)]
+            browser,
+            #[cfg(any(target_os = "linux", target_os = "macos", windows))]
             guest: true,
         })
     }
@@ -371,9 +391,9 @@ impl SessionEvents {
     pub fn forward(self, state: Entity<AppState>, cx: &mut App) {
         let SessionEvents {
             mut receiver,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            #[cfg(any(target_os = "linux", target_os = "macos", windows))]
             browser,
-            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            #[cfg(any(target_os = "linux", target_os = "macos", windows))]
             guest,
         } = self;
         cx.spawn(async move |cx| {
@@ -386,10 +406,34 @@ impl SessionEvents {
                 {
                     browser.note_backend_event(&event);
                 }
+                #[cfg(windows)]
+                if let Some(browser) = &browser
+                    && !guest
+                {
+                    match &event {
+                        BackendEvent::Connection(
+                            crate::backend::ConnectionState::LoginRequired,
+                        ) => {
+                            let refused = state.read_with(cx, |state, _| {
+                                matches!(
+                                    state.connection,
+                                    crate::backend::ConnectionState::UnsupportedAccount
+                                )
+                            });
+                            if !refused {
+                                browser.open_login_window(false);
+                            }
+                        }
+                        BackendEvent::Connection(crate::backend::ConnectionState::Online) => {
+                            browser.login_settled();
+                        }
+                        _ => {}
+                    }
+                }
                 #[cfg(any(target_os = "linux", target_os = "macos"))]
                 if let BackendEvent::GuestOrgRefused(tenant_id) = &event
                     && let Some(browser) = &browser
-                    && !state.read_with(cx, |state, _| state.call.is_some())
+                    && !state.read_with(cx, |state, _| state.in_call())
                     && browser.request_guest_sign_in(tenant_id)
                 {
                     continue;
