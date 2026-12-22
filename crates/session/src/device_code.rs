@@ -472,7 +472,7 @@ impl Transport for DeviceCodeTransport {
         Box::pin(async { Ok(()) })
     }
 
-    fn diagnose(&self) -> BoxFuture<'_, Result<Diagnosis>> {
+    fn diagnose(&self, _apps: &'static [App]) -> BoxFuture<'_, Result<Diagnosis>> {
         Box::pin(async move {
             let login_pending = matches!(
                 *self.inner.state_tx.borrow(),

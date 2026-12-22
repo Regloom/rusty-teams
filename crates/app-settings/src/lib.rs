@@ -10,5 +10,7 @@ pub mod views;
 
 pub use app_agents::agents;
 pub use app_notify::notify;
-use app_widgets::{active_appearance, active_locale, i18n, main_window, window_corners};
+use app_widgets::{
+    active_appearance, active_locale, i18n, mail_embed, mail_window, main_window, window_corners,
+};
 pub use state::*;

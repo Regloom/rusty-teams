@@ -5,5 +5,5 @@ pub mod chat_filter;
 pub mod views;
 
 pub use app_agents::agents;
-use app_widgets::{active_appearance, i18n, window_corners};
+use app_widgets::{active_appearance, i18n, mail_embed, mail_window, window_corners};
 pub use state::*;

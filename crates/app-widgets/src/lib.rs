@@ -4,6 +4,8 @@ pub mod active_appearance;
 pub mod active_locale;
 pub mod i18n;
 pub mod keyboard_layout;
+pub mod mail_embed;
+pub mod mail_window;
 pub mod main_window;
 pub mod views;
 pub mod window_corners;

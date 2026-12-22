@@ -1,6 +1,5 @@
 pub mod cold_start_email;
 pub mod connection_banner;
-mod mail_list;
 pub mod manage_team_page;
 #[cfg(test)]
 mod message_context_menu_tests;
@@ -17,6 +16,7 @@ pub(crate) use app_calendar::views::calendar_picker;
 pub(crate) use app_calendar::views::{calendar_event_dialog, calendar_view};
 #[cfg(test)]
 pub(crate) use app_call::views::{call_mic_meter, call_transcript, call_view, call_window};
+pub(crate) use app_sidebar::views::mail_list;
 pub(crate) use app_call::views::{call_pop_out, calls_page};
 pub(crate) use app_cards::views::dialog_overlay;
 pub(crate) use app_composer::views::composer;

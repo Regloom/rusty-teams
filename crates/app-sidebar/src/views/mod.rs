@@ -1,6 +1,7 @@
 pub mod activity_panel;
 pub mod downloads_dialog;
 pub mod last_views;
+pub mod mail_list;
 pub mod rail;
 pub mod sidebar;
 pub mod status_menu;
