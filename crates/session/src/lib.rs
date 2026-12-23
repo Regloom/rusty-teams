@@ -2,6 +2,7 @@ mod app;
 pub mod device_code;
 mod error;
 mod events;
+mod forget_sign_in;
 mod http;
 pub mod msal_key;
 mod native;
@@ -26,6 +27,7 @@ pub use device_code::{
 };
 pub use error::{Error, Result};
 pub use events::{TabChannel, TabCommand, TabControl, TabEvent, TabEvents};
+pub use forget_sign_in::{AfterForget, forget_sign_in_script};
 pub use native::ensure_crypto_provider;
 pub use page_script::token_acquirer_script;
 pub use personal_account::{

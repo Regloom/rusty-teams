@@ -12,6 +12,7 @@ mod outgoing;
 mod page;
 mod people;
 mod profile;
+mod rooms;
 mod tabs;
 mod target;
 mod urls;
@@ -41,4 +42,5 @@ pub use outgoing::{
 };
 pub use page::Page;
 pub use profile::{OrgPerson, ProfileDetails, UserProfile};
+pub use rooms::MeetingRoom;
 pub use target::MessageTarget;
