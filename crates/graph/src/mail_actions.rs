@@ -93,7 +93,73 @@ fn next_link(body: &Value) -> Result<Option<String>> {
     Ok(Some(next.to_owned()))
 }
 
+#[derive(Clone, Debug, Default)]
+pub struct MailFolder {
+    pub id: String,
+    pub name: String,
+    pub unread: u32,
+    pub has_children: bool,
+}
+
 impl Graph {
+    // Graph v1 returns localized names. Identify standard folders by ID, never by label.
+    pub async fn standard_mail_ids(&self, names: &[&str]) -> Result<Vec<String>> {
+        let requests = names
+            .iter()
+            .map(|name| {
+                session::Request::get(format!(
+                    "{GRAPH}/v1.0/me/mailFolders/{}?$select=id",
+                    urls::segment(name)
+                ))
+            })
+            .collect::<Vec<_>>();
+        let responses = self
+            .mail_session()?
+            .batch(&requests, &Scope::graph(MAIL_SCOPE))
+            .await?;
+        Ok(responses
+            .into_iter()
+            .map(|response| response.body["id"].as_str().unwrap_or_default().to_owned())
+            .collect())
+    }
+
+    pub async fn mail_folders(&self, parent: Option<&str>) -> Result<Vec<MailFolder>> {
+        let path = parent
+            .map(|id| format!("/{}/childFolders", urls::segment(id)))
+            .unwrap_or_default();
+        let mut url = format!(
+            "{GRAPH}/v1.0/me/mailFolders{path}?$top=100&$select=id,displayName,childFolderCount,unreadItemCount"
+        );
+        let mut folders = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        loop {
+            if !seen.insert(url.clone()) {
+                return Err(unexpected_shape(&url));
+            }
+            let data = self.mail_get(&url).await?;
+            for row in data["value"]
+                .as_array()
+                .ok_or_else(|| unexpected_shape(&url))?
+            {
+                let Some(id) = row["id"].as_str().filter(|s| !s.is_empty()) else {
+                    continue;
+                };
+                let Some(name) = row["displayName"].as_str().filter(|s| !s.is_empty()) else {
+                    continue;
+                };
+                folders.push(MailFolder {
+                    id: id.into(),
+                    name: name.into(),
+                    unread: row["unreadItemCount"].as_u64().unwrap_or(0) as u32,
+                    has_children: row["childFolderCount"].as_u64().unwrap_or(0) > 0,
+                });
+            }
+            let Some(next) = next_link(&data)? else { break };
+            url = next;
+        }
+        Ok(folders)
+    }
+
     pub async fn inline_mail_image(
         &self,
         id: &str,

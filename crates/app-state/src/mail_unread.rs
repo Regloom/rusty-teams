@@ -164,6 +164,9 @@ impl AppState {
     }
 
     pub fn refresh_mail_messages(&mut self, cx: &mut Context<Self>) {
+        if !self.mailbox.tree.loaded() {
+            self.refresh_mail_folders(cx);
+        }
         self.load_mail_page(false, cx);
     }
 

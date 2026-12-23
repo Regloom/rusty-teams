@@ -6,8 +6,10 @@ use crate::{
 };
 use gpui_kit::component::input::{InputState, TextareaState};
 use gpui_kit::{App, AppContext, Context, Entity, PathPromptOptions, Window};
+use graph::mail_actions::MailFolder;
 pub use graph::mail_actions::{Action, Attachment, Compose, Draft};
 use graph::{InboxMail, MailMessage, mail_actions::MailPage};
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 pub const FOLDERS: [&str; 6] = [
@@ -21,6 +23,7 @@ pub const FOLDERS: [&str; 6] = [
 
 #[derive(Default)]
 pub struct Mailbox {
+    pub tree: FolderTree,
     pub folders_collapsed: bool,
     pub folder: usize,
     pub query: String,
@@ -39,6 +42,117 @@ pub struct Mailbox {
     pub manual_read: bool,
     demo_folders: std::collections::HashMap<usize, Vec<InboxMail>>,
     demo_drafts: std::collections::HashMap<String, Draft>,
+}
+
+pub struct FolderTree {
+    pub nodes: Vec<MailFolder>,
+    children: HashMap<Option<usize>, Vec<usize>>,
+    pub expanded: HashSet<usize>,
+    pub pending: HashSet<Option<usize>>,
+    standard_ids: Vec<String>,
+}
+
+impl Default for FolderTree {
+    fn default() -> Self {
+        Self {
+            nodes: FOLDERS
+                .iter()
+                .map(|name| MailFolder {
+                    id: name.to_string(),
+                    ..Default::default()
+                })
+                .collect(),
+            children: HashMap::new(),
+            expanded: HashSet::new(),
+            pending: HashSet::new(),
+            standard_ids: vec![],
+        }
+    }
+}
+
+impl FolderTree {
+    pub(crate) fn loaded(&self) -> bool {
+        self.children.contains_key(&None)
+    }
+
+    // Use stable slots so a refresh cannot change which mailbox an open message belongs to.
+    fn replace(&mut self, parent: Option<usize>, folders: Vec<MailFolder>) {
+        let mut children = Vec::new();
+        for mut folder in folders {
+            let standard = self.standard_ids.iter().position(|id| id == &folder.id);
+            let index = standard
+                .or_else(|| self.nodes.iter().position(|n| n.id == folder.id))
+                .unwrap_or(self.nodes.len());
+            if let Some(i) = standard {
+                folder.id = FOLDERS[i].to_owned();
+            }
+            if !folder.has_children {
+                self.expanded.remove(&index);
+            }
+            if index == self.nodes.len() {
+                self.nodes.push(folder)
+            } else {
+                self.nodes[index] = folder
+            }
+            children.push(index);
+        }
+        if parent.is_none() {
+            children.sort_by_key(|i| [0, 2, 1, 4, 5, 3].iter().position(|x| x == i).unwrap_or(6));
+        }
+        self.children.insert(parent, children);
+    }
+
+    pub fn visible(&self) -> Vec<(usize, usize)> {
+        let mut stack: Vec<_> = self
+            .children
+            .get(&None)
+            .map(Vec::as_slice)
+            .unwrap_or(&[0, 2, 1, 4, 5, 3])
+            .iter()
+            .rev()
+            .map(|i| (*i, 0))
+            .collect();
+        let mut seen = HashSet::new();
+        let mut rows = vec![];
+        while let Some((i, depth)) = stack.pop() {
+            if !seen.insert(i) {
+                continue;
+            }
+            rows.push((i, depth));
+            if self.expanded.contains(&i)
+                && let Some(children) = self.children.get(&Some(i))
+            {
+                stack.extend(children.iter().rev().map(|child| (*child, depth + 1)));
+            }
+        }
+        rows
+    }
+}
+
+#[cfg(test)]
+mod folder_tests {
+    use super::*;
+
+    #[test]
+    fn mail_folders_keep_selection_when_nested_folders_reorder() {
+        let mut tree = FolderTree::default();
+        tree.standard_ids = vec!["root".into()];
+        let folder = |id: &str| MailFolder {
+            id: id.into(),
+            name: "Same name".into(),
+            has_children: true,
+            unread: 2,
+        };
+        tree.replace(None, vec![folder("root")]);
+        tree.replace(Some(0), vec![folder("a"), folder("b")]);
+        tree.replace(Some(6), vec![folder("c")]);
+        assert_eq!(tree.visible(), vec![(0, 0)]);
+        tree.expanded.extend([0, 6]);
+        assert_eq!(tree.visible(), vec![(0, 0), (6, 1), (8, 2), (7, 1)]);
+        tree.replace(Some(0), vec![folder("b"), folder("a")]);
+        assert_eq!(tree.visible(), vec![(0, 0), (7, 1), (6, 1), (8, 2)]);
+        assert_eq!(tree.nodes[8].id, "c");
+    }
 }
 
 pub struct Editor {
@@ -90,6 +204,81 @@ impl Editor {
 }
 
 impl AppState {
+    pub fn toggle_mail_children(&mut self, index: usize, cx: &mut Context<Self>) {
+        if !self.mailbox.tree.expanded.remove(&index) {
+            self.mailbox.tree.expanded.insert(index);
+            self.load_folder_branch(Some(index), cx);
+        }
+        mail_changed(cx);
+    }
+
+    pub fn refresh_mail_folders(&mut self, cx: &mut Context<Self>) {
+        if self.mode.demo {
+            self.mailbox.tree.nodes[0].has_children = true;
+            self.mailbox.tree.replace(
+                Some(0),
+                vec![MailFolder {
+                    id: "demo-alerts".into(),
+                    name: "Alerts".into(),
+                    ..Default::default()
+                }],
+            );
+            return;
+        }
+        self.load_folder_branch(None, cx);
+        for i in self.mailbox.tree.expanded.clone() {
+            self.load_folder_branch(Some(i), cx)
+        }
+    }
+
+    fn load_folder_branch(&mut self, parent: Option<usize>, cx: &mut Context<Self>) {
+        if self.mode.demo || !self.mail_native_view {
+            return;
+        }
+        let Some(engine) = self.engine.clone() else {
+            return;
+        };
+        let tree = &mut self.mailbox.tree;
+        if !tree.pending.insert(parent) {
+            return;
+        }
+        let lookup = parent.is_none() && tree.standard_ids.is_empty();
+        let id = parent.map(|i| tree.nodes[i].id.clone());
+        let job = runtime::spawn(async move {
+            let graph = engine.remote();
+            let ids = if lookup {
+                Some(graph.standard_mail_ids(&FOLDERS).await?)
+            } else {
+                None
+            };
+            let folders = graph.mail_folders(id.as_deref()).await?;
+            Ok::<_, graph::Error>((ids, folders))
+        });
+        cx.spawn(async move |this, cx| {
+            let result = job.await;
+            this.update(cx, |app, cx| {
+                let tree = &mut app.mailbox.tree;
+                tree.pending.remove(&parent);
+                if let Ok(Ok((ids, folders))) = result {
+                    if let Some(ids) = ids {
+                        tree.standard_ids = ids
+                    }
+                    if parent.is_some() || !folders.is_empty() {
+                        tree.replace(parent, folders)
+                    }
+                } else {
+                    if let Some(i) = parent {
+                        tree.expanded.remove(&i);
+                    }
+                    app.mailbox.status = Some("mail.list_failed");
+                }
+                mail_changed(cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     pub fn mail_search_box(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.mailbox.search.is_some() {
             self.mailbox.search = None;
@@ -105,7 +294,7 @@ impl AppState {
     }
 
     pub fn select_mail_folder(&mut self, folder: usize, query: String, cx: &mut Context<Self>) {
-        if self.mailbox.busy || folder >= FOLDERS.len() {
+        if self.mailbox.busy || folder >= self.mailbox.tree.nodes.len() {
             return;
         }
         if self.mode.demo && self.mailbox.query.is_empty() {
@@ -159,7 +348,7 @@ impl AppState {
         if self.mode.demo || !self.mail_in_rail || !self.mail_native_view || self.mailbox.loading {
             return;
         }
-        let folder = FOLDERS[self.mailbox.folder];
+        let folder = self.mailbox.tree.nodes[self.mailbox.folder].id.clone();
         let query = self.mailbox.query.clone();
         let next = if more {
             let Some(link) = self.mailbox.next.clone() else {
@@ -170,7 +359,9 @@ impl AppState {
             None
         };
         let key = format!("mail.page.v1.{folder}");
-        if query.is_empty()
+        let standard = self.mailbox.folder < FOLDERS.len();
+        if standard
+            && query.is_empty()
             && !more
             && !self.mail_messages_loaded
             && let Some(page) = self
@@ -191,11 +382,12 @@ impl AppState {
         self.mail_list_generation += 1;
         let seq = self.mail_list_generation;
         self.mailbox.loading = true;
-        let cache = query.is_empty() && !more && engine.remote().session().tenant().is_none();
+        let cache =
+            standard && query.is_empty() && !more && engine.remote().session().tenant().is_none();
         let result = runtime::spawn(async move {
             let mut page = engine
                 .remote()
-                .mail_page(folder, &query, next.as_deref())
+                .mail_page(&folder, &query, next.as_deref())
                 .await?;
             let mut budget = 8 * 1024 * 1024;
             page.messages.retain(|m| {
@@ -320,6 +512,7 @@ impl AppState {
                         }
                         app.refresh_mail_messages(cx);
                         app.refresh_mail_unread(cx);
+                        app.refresh_mail_folders(cx);
                     }
                 } else {
                     app.mailbox.status = Some("mail.failed")

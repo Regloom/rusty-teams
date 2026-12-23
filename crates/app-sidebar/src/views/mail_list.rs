@@ -50,7 +50,13 @@ pub fn header(state: &Entity<AppState>) -> Div {
             "mail-refresh",
             IconName::RefreshCw,
             tr("mail.refresh"),
-            move |cx| refresh.update(cx, |state, cx| state.refresh_mail_messages(cx)),
+            move |cx| {
+                refresh.update(cx, |state, cx| {
+                    state.refresh_mail_folders(cx);
+                    state.refresh_mail_unread(cx);
+                    state.refresh_mail_messages(cx);
+                })
+            },
         ))
         .child(header_button(
             "mail-open-outlook",
@@ -105,105 +111,175 @@ pub fn body(state: &Entity<AppState>, cx: &App) -> AnyElement {
         });
     let collapsed = mailbox.folders_collapsed;
     let toggle = state.clone();
+    let label = |index: usize| {
+        let name = &mailbox.tree.nodes[index].name;
+        if name.is_empty() {
+            tr(&format!("mail.{}", FOLDERS[index]))
+        } else {
+            name.clone()
+        }
+    };
     let title = if !mailbox.query.is_empty() {
         tr("common.search")
     } else {
-        tr(&format!("mail.{}", FOLDERS[mailbox.folder]))
+        label(mailbox.folder)
     };
-    let folders = v_flex()
-        .w_full()
-        .flex_none()
-        .child(
-            h_flex()
-                .id("mail-folders")
-                .h(px(28.))
-                .flex_none()
-                .w_full()
-                .items_center()
-                .gap(px(6.))
-                .rounded(px(6.))
-                .cursor_pointer()
-                .hover(|row| row.bg(theme::popup_hover()))
-                .child(icon(
-                    if collapsed {
-                        IconName::ChevronRight
-                    } else {
-                        IconName::ChevronDown
-                    },
-                    14.,
-                    theme::text_muted(),
-                ))
-                .child(icon(IconName::FolderOpen, 14., theme::accent_text()))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(px(13.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(theme::text())
-                        .child(if collapsed { title } else { tr("mail.folders") }),
-                )
-                .on_click(move |_, _, cx| {
-                    toggle.update(cx, |app, cx| {
-                        app.mailbox.folders_collapsed = !app.mailbox.folders_collapsed;
-                        mail_changed(cx);
-                    })
-                }),
-        )
-        .when(!collapsed, |group| {
-            group.children(FOLDERS.iter().enumerate().map(|(index, name)| {
-                let selected = index == mailbox.folder && mailbox.query.is_empty();
-                let state = state.clone();
+    let folders =
+        v_flex()
+            .w_full()
+            .flex_none()
+            .child(
                 h_flex()
-                    .id(*name)
+                    .id("mail-folders")
                     .h(px(28.))
                     .flex_none()
                     .w_full()
                     .items_center()
-                    .gap(px(8.))
-                    .pl(px(24.))
-                    .pr(px(4.))
+                    .gap(px(6.))
                     .rounded(px(6.))
                     .cursor_pointer()
                     .hover(|row| row.bg(theme::popup_hover()))
-                    .child(
-                        div()
-                            .size(px(14.))
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(px(3.))
-                            .bg(theme::accent().opacity(0.22))
-                            .when(selected, |mark| {
-                                mark.bg(theme::accent()).child(icon(
-                                    IconName::Check,
-                                    10.,
-                                    theme::on_accent(),
-                                ))
-                            }),
-                    )
+                    .child(icon(
+                        if collapsed {
+                            IconName::ChevronRight
+                        } else {
+                            IconName::ChevronDown
+                        },
+                        14.,
+                        theme::text_muted(),
+                    ))
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
                             .truncate()
                             .text_size(px(13.))
+                            .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme::text())
-                            .child(tr(&format!("mail.{name}"))),
+                            .child(if collapsed {
+                                title
+                            } else if !app.own_email.is_empty() {
+                                app.own_email.clone()
+                            } else {
+                                tr("mail.folders")
+                            }),
                     )
                     .on_click(move |_, _, cx| {
-                        state.update(cx, |app, cx| {
-                            if app.mailbox.busy {
-                                return;
-                            }
-                            app.mailbox.search = None;
-                            app.select_mail_folder(index, String::new(), cx);
+                        toggle.update(cx, |app, cx| {
+                            app.mailbox.folders_collapsed = !app.mailbox.folders_collapsed;
+                            mail_changed(cx);
                         })
-                    })
-            }))
-        });
+                    }),
+            )
+            .when(!collapsed, |group| {
+                let rows = mailbox.tree.visible();
+                let height = (rows.len().min(7) as f32) * 28.;
+                group.child(
+                    div()
+                        .id("mail-folder-scroll")
+                        .w_full()
+                        .h(px(height))
+                        .overflow_y_scrollbar()
+                        .child(v_flex().w_full().children(rows.into_iter().map(
+                            |(index, depth)| {
+                                let selected = index == mailbox.folder && mailbox.query.is_empty();
+                                let folder = &mailbox.tree.nodes[index];
+                                let expanded = mailbox.tree.expanded.contains(&index);
+                                let glyph = match FOLDERS.get(index).copied() {
+                                    Some("inbox") => IconName::Inbox,
+                                    Some("drafts") => IconName::FilePen,
+                                    Some("sentitems") => IconName::Send,
+                                    Some("deleteditems") => IconName::Trash,
+                                    Some("junkemail") => IconName::MailWarning,
+                                    Some("archive") => IconName::Archive,
+                                    _ if expanded => IconName::FolderOpen,
+                                    _ => IconName::Folder,
+                                };
+                                let unread = if index == 0 {
+                                    app.mail_unread.unwrap_or(folder.unread)
+                                } else {
+                                    folder.unread
+                                };
+                                let toggle = state.clone();
+                                let state = state.clone();
+                                h_flex()
+                                    .id(("mail-folder", index))
+                                    .h(px(28.))
+                                    .flex_none()
+                                    .w_full()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .pl(px(6. + depth.min(6) as f32 * 14.))
+                                    .pr(px(10.))
+                                    .rounded(px(6.))
+                                    .cursor_pointer()
+                                    .when(selected, |row| row.bg(theme::text().opacity(0.12)))
+                                    .when(!selected, |row| {
+                                        row.hover(|row| row.bg(theme::popup_hover()))
+                                    })
+                                    .child(div().size(px(16.)).flex_none().when(
+                                        folder.has_children,
+                                        |slot| {
+                                            slot.child(
+                                                div()
+                                                    .id(("mail-expand", index))
+                                                    .size_full()
+                                                    .flex()
+                                                    .items_center()
+                                                    .justify_center()
+                                                    .child(icon(
+                                                        if expanded {
+                                                            IconName::ChevronDown
+                                                        } else {
+                                                            IconName::ChevronRight
+                                                        },
+                                                        14.,
+                                                        theme::text_soft(),
+                                                    ))
+                                                    .on_click(move |_, _, cx| {
+                                                        cx.stop_propagation();
+                                                        toggle.update(cx, |app, cx| {
+                                                            app.toggle_mail_children(index, cx)
+                                                        })
+                                                    }),
+                                            )
+                                        },
+                                    ))
+                                    .child(icon(glyph, 16., theme::text_soft()))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .truncate()
+                                            .text_size(px(13.))
+                                            .text_color(theme::text())
+                                            .when(selected, |text| {
+                                                text.font_weight(FontWeight::SEMIBOLD)
+                                            })
+                                            .child(label(index)),
+                                    )
+                                    .when(unread > 0, |row| {
+                                        row.child(
+                                            div()
+                                                .flex_none()
+                                                .text_size(px(12.))
+                                                .text_color(theme::accent_text())
+                                                .child(unread.to_string()),
+                                        )
+                                    })
+                                    .on_click(move |_, _, cx| {
+                                        state.update(cx, |app, cx| {
+                                            if app.mailbox.busy {
+                                                return;
+                                            }
+                                            app.mailbox.search = None;
+                                            app.select_mail_folder(index, String::new(), cx);
+                                        })
+                                    })
+                            },
+                        ))),
+                )
+            });
     v_flex()
         .flex_1()
         .min_h_0()

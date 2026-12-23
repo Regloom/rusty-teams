@@ -344,6 +344,14 @@ impl AppState {
         mail.is_read = read;
         self.mail_list_generation += 1;
         self.mailbox.loading = false;
+        if self.mailbox.query.is_empty() {
+            let count = &mut self.mailbox.tree.nodes[self.mailbox.folder].unread;
+            *count = if read {
+                count.saturating_sub(1)
+            } else {
+                count.saturating_add(1)
+            };
+        }
         if self.mailbox.folder != 0 || !self.mailbox.query.is_empty() {
             return;
         }

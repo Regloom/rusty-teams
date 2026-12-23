@@ -81,6 +81,23 @@ async fn graph(answers: Vec<(u16, Value)>) -> (Graph, Arc<Mock>) {
 }
 
 #[tokio::test]
+async fn mail_folders_page_children_and_open_by_id() {
+    let (graph,mock)=graph(vec![
+        (200,json!({"value":[{"id":"a","displayName":"Alerts","childFolderCount":2,"unreadItemCount":15}],"@odata.nextLink":"https://graph.microsoft.com/v1.0/me/mailFolders/inbox/childFolders?$skip=1"})),
+        (200,json!({"value":[{"id":"b","displayName":"Alerts"}]})),
+        (200,json!({"value":[]})),
+    ]).await;
+    let folders = graph.mail_folders(Some("inbox")).await.unwrap();
+    assert_eq!(folders.len(), 2);
+    assert!(folders[0].has_children);
+    assert_eq!(folders[0].unread, 15);
+    graph.mail_page(&folders[1].id, "", None).await.unwrap();
+    let calls = mock.requests.lock().unwrap();
+    assert!(calls[0].contains("inbox/childFolders"));
+    assert!(calls[2].contains("mailFolders/b/messages"));
+}
+
+#[tokio::test]
 async fn mail_reply_all_keeps_server_recipients_and_sends_only_on_request() {
     let (graph,mock)=graph(vec![
         (201,json!({"id":"draft","isDraft":true,"toRecipients":[{"emailAddress":{"name":"User","address":"a@example.test"}}],
