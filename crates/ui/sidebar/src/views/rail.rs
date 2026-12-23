@@ -12,8 +12,8 @@ use crate::app_state::{AppEvent, AppState};
 use crate::i18n::tr;
 use crate::sidebar_model::{any_unread_channel, unread_chat_count};
 use crate::theme;
-use state::account_context::TeamsContext;
 use app_ui_kit::layout::{RAIL_ITEM_WIDTH, RAIL_WIDTH};
+use state::account_context::TeamsContext;
 
 const ITEM_HEIGHT: f32 = 52.;
 const ICON_SIZE: f32 = 20.;

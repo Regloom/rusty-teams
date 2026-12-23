@@ -82,6 +82,9 @@ settings:
     soft_focus_strength: "قوة التركيز الناعم"
     test_call_detail: "بوت الصدى، يفحص السماعة والميكروفون"
   help:
+    mail_native_view: "عرض البريد المدمج (تجريبي)"
+    mail_native_view_on_detail: "اعرض الرسائل واقرأها داخل التطبيق"
+    mail_native_view_off_detail: "يفتح زر البريد Outlook على الويب افتراضيًا"
     caption_client: العميل
     caption_paths: المسارات
     caption_packages: حزم الدعم
@@ -232,6 +235,14 @@ settings:
     picker_connect_hint: اربط جوجل في الإعدادات › التقويم
     ics_name_placeholder: "العطلات"
   general:
+    sign_in_browser_browserless: "بدون متصفح (رمز الجهاز)"
+    mail_in_rail: "إظهار البريد في شريط التطبيقات"
+    mail_in_rail_detail_browser: "يعرض عدد الرسائل غير المقروءة ويفتح Outlook في المتصفح"
+    mail_in_rail_detail_embedded: "يعرض عدد الرسائل غير المقروءة ويفتح Outlook داخل التطبيق"
+    mail_open_in_app: "فتح البريد داخل التطبيق"
+    mail_open_in_app_detail: "عند التعطيل، يفتح Outlook في المتصفح فقط"
+    mail_browser: "متصفح البريد"
+    mail_browser_detail: "يفتح المتصفح المحدد Outlook في نافذة منفصلة، ويفتحه متصفح النظام في علامة تبويب"
     auto_start: بدء Teams تلقائياً
     open_in_background: فتح التطبيق في الخلفية
     reopen_last_view: "إعادة الفتح من حيث توقفت"
@@ -278,6 +289,8 @@ settings:
     scheduled_now: "متوقف مؤقتاً حسب الجدول"
     end_manual: "إنهاء الإيقاف اليدوي"
     schedule_error: "تعذّر حفظ الإيقاف الأسبوعي."
+    turn_off_all: "إيقاف كل الإشعارات"
+    turn_off_all_detail: "لا بطاقات إشعار ولا إشعارات سطح مكتب ولا أصوات ولا رنين ولا تذكيرات اجتماعات ولا وميض في شريط المهام. تبقى شارات الرسائل غير المقروءة"
     flash_taskbar: "وميض شريط المهام عند وصول الإشعارات"
     flash_taskbar_detail: "عند الرسائل الجديدة، حتى تفتح النافذة"
     play_sounds: شغّل أصواتاً مع الإشعارات
@@ -445,7 +458,45 @@ settings:
     call_group: "مكالمات محوّلة"
     call_queue: "مكالمات في طابور الانتظار"
     delegate: "مكالمات مفوّضة"
+mail:
+  folders: "المجلدات"
+  new: "رسالة جديدة"
+  inbox: "علبة الوارد"
+  sentitems: "العناصر المرسلة"
+  drafts: "المسودات"
+  archive: "الأرشيف"
+  deleteditems: "العناصر المحذوفة"
+  junkemail: "البريد غير الهام"
+  more: "تحميل المزيد"
+  edit: "تحرير المسودة"
+  reply_all: "الرد على الكل"
+  bcc: "نسخة مخفية:"
+  subject: "الموضوع"
+  flag: "وضع علامة"
+  unflag: "إزالة العلامة"
+  permanent: "حذف نهائي؟"
+  invalid: "تحقق من عناوين المستلمين"
+  discard: "إغلاق دون حفظ التغييرات؟"
+  sent: "تم إرسال الرسالة"
+  saved: "تم حفظ المسودة"
+  failed: "فشلت العملية. تحقق من Outlook قبل إعادة المحاولة."
+  offline: "عرض البريد المخزن مؤقتًا"
+  refresh: "تحديث"
+  open_outlook: "فتح Outlook"
+  loading: "جارٍ تحميل البريد…"
+  no_mail: "لا توجد رسائل"
+  no_subject: "(بلا موضوع)"
+  pick_message: "اختر رسالة لقراءتها هنا"
+  loading_message: "جارٍ تحميل الرسالة…"
+  preview_failed: "تعذر تحميل الرسالة"
+  preview_truncated: "افتح الرسالة في Outlook لقراءة النص الكامل"
+  list_failed: "تعذر تحديث البريد"
+  open_in_outlook: "فتح في Outlook"
+  to: "إلى:"
+  cc: "نسخة:"
+  attachments_in_outlook: "افتح الرسالة في Outlook لعرض المرفقات"
 rail:
+  mail: "البريد"
   activity: النشاط
   chat: المحادثات
   chat_short: محادثات
@@ -1125,6 +1176,32 @@ calendar:
     add_calendar: إضافة تقويم
     my_calendars: تقاويمي
     outlook_groups: المجموعات
+    people_calendars: "تقويمات الأشخاص"
+    show_this_only: "إظهار هذا فقط"
+    hide_calendar: "إخفاء هذا التقويم"
+    people_not_saved: "لم يتم حفظ التغيير في حسابك."
+    person_not_loaded: "تعذر تحميل هذا التقويم."
+    color: "اللون"
+    color_automatic: "تلقائي"
+    color_custom: "مخصص"
+    color_hue: "تدرج اللون"
+    color_saturation: "التشبع"
+    color_brightness: "السطوع"
+    move_up: "نقل لأعلى"
+    move_down: "نقل لأسفل"
+    move_to: "نقل إلى"
+    rename_group: "إعادة التسمية"
+    delete_group: "حذف"
+    delete_group_text: "سيتم حذف المجموعة %{name}."
+    new_group: "مجموعة تقويمات جديدة"
+    group_name: "اسم المجموعة"
+    arrange_by_name: "ترتيب حسب الاسم"
+    add_from_directory: "إضافة من الدليل"
+    add_from_directory_hint: "حدد أشخاصًا من مؤسستك لعرض تقويماتهم."
+    add_other_calendar: "تقويمات أخرى"
+    merge: "دمج"
+    merge_tip: "إظهار كل التقويمات المحددة في عرض واحد"
+    split_tip: "إظهار التقويمات جنبًا إلى جنب"
     outlook_no_access: لا يوجد وصول
     show_all: إظهار الكل
     show_fewer: إظهار أقل
@@ -2626,6 +2703,7 @@ switcher:
   message_in_conversation: "في %{conversation}"
   group_channels: "قنوات"
   group_chat_subtitle: "محادثة مجموعة، %{count} مشارك"
+  group_chat_with_member: "دردشة جماعية مع %{name}، %{count} مشاركين"
   group_chats: "محادثات"
   group_messages: "رسائل"
   group_people: "أشخاص"

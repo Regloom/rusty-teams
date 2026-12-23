@@ -12,6 +12,4 @@ pub mod views;
 use app_agents_state::{activity_center, agent_api};
 use app_base::{avatar_image, format, updater, user_activity};
 use app_ui_kit::{appearance, theme, zoom};
-use state::{app_state, call, card_state, chat_list_width, data, sidebar_model};
-#[cfg(any(target_os = "linux", target_os = "macos"))]
-use state::external_browser;
+use state::{app_state, call, card_state, chat_list_width, data, external_browser, sidebar_model};

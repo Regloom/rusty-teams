@@ -206,7 +206,7 @@ impl AccountSession {
         if arguments.endpoint.is_none() {
             if self.context == TeamsContext::Work && browser::SignInBrowser::load().is_browserless()
             {
-                let token_store = Arc::new(crate::oauth_credentials::KeyringTokenStore::new(
+                let token_store = Arc::new(state::oauth_credentials::KeyringTokenStore::new(
                     &self.account,
                 ));
                 let device_transport = session::DeviceCodeTransport::new(token_store);

@@ -674,7 +674,7 @@ fn remove_account(account: &Account, data_dir: &Path, stop_leftover: bool) -> Re
         }
     }
     remove_calendar_credentials(&account_paths(data_dir));
-    if let Err(error) = crate::oauth_credentials::delete_refresh_token(account) {
+    if let Err(error) = state::oauth_credentials::delete_refresh_token(account) {
         app_base::diagnostics::record(format!(
             "sign-out: OAuth refresh token not removed: {error}"
         ));
