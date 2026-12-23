@@ -78,6 +78,9 @@ settings:
     soft_focus_strength: "Intensité de l'effet de flou doux"
     test_call_detail: "Robot d'écho, vérifie votre haut-parleur et votre microphone"
   help:
+    mail_native_view: "Courrier (Rusty Teams)"
+    mail_native_view_on_detail: "Rusty Teams · Réception"
+    mail_native_view_off_detail: "Ouvrir Outlook"
     caption_client: CLIENT
     caption_paths: CHEMINS
     caption_packages: "PAQUETS D'ASSISTANCE"
@@ -227,6 +230,14 @@ settings:
     picker_connect_hint: Connectez Google dans Paramètres › Calendrier
     ics_name_placeholder: "Jours fériés"
   general:
+    mail_in_rail: "Courrier"
+    mail_in_rail_detail_browser: "Ouvrir Outlook · Navigateur"
+    mail_in_rail_detail_embedded: "Ouvrir Outlook · Rusty Teams"
+    mail_open_in_app: "Courrier · Rusty Teams"
+    mail_open_in_app_detail: "Ouvrir dans Outlook"
+    mail_browser: "Navigateur"
+    mail_browser_detail: "Outlook · Navigateur"
+    sign_in_browser_browserless: "Code appareil"
     auto_start: Démarrer l'application automatiquement
     open_in_background: "Ouvrir l'application en arrière-plan"
     reopen_last_view: "Reprendre là où vous en étiez"
@@ -440,7 +451,45 @@ settings:
     call_group: "Appels transférés"
     call_queue: "Appels de la file d'attente"
     delegate: "Appels délégués"
+mail:
+  folders: Dossiers
+  new: "Nouveau message"
+  inbox: "Réception"
+  sentitems: "Envoyés"
+  drafts: "Brouillons"
+  archive: "Archives"
+  deleteditems: "Corbeille"
+  junkemail: "Indésirables"
+  more: "Charger plus"
+  edit: "Modifier le brouillon"
+  reply_all: "Répondre à tous"
+  bcc: "Cci"
+  subject: "Objet"
+  flag: "Marquer"
+  unflag: "Enlever le drapeau"
+  permanent: "Supprimer définitivement ?"
+  invalid: "Vérifiez les adresses"
+  discard: "Fermer sans enregistrer ?"
+  sent: "Message envoyé"
+  saved: "Brouillon enregistré"
+  failed: "Échec. Vérifiez Outlook avant de réessayer."
+  offline: "Message en cache"
+  refresh: "Actualiser"
+  open_outlook: "Ouvrir Outlook"
+  loading: "Chargement…"
+  no_mail: "Aucun message"
+  no_subject: "(Sans objet)"
+  pick_message: "Sélectionnez un message"
+  loading_message: "Chargement…"
+  preview_failed: "Message indisponible"
+  preview_truncated: "Message tronqué. Voir la suite dans Outlook."
+  list_failed: "Actualisation impossible"
+  open_in_outlook: "Ouvrir dans Outlook"
+  to: "À"
+  cc: "Cc"
+  attachments_in_outlook: "Pièces jointes dans Outlook"
 rail:
+  mail: "Courrier"
   activity: Activité
   chat: Conversation
   chat_short: Tchat

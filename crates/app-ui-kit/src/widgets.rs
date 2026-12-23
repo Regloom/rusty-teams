@@ -5,6 +5,28 @@ use gpui_kit::*;
 use app_base::format;
 use app_base::theme;
 
+pub const FILTER_HEIGHT: f32 = 24.;
+
+pub fn filter_pill(id: impl Into<ElementId>, selected: bool) -> Stateful<Div> {
+    let pill = div()
+        .id(id)
+        .h(px(FILTER_HEIGHT))
+        .px(px(10.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .rounded_full()
+        .cursor_pointer()
+        .text_size(px(12.));
+    if selected {
+        pill.bg(theme::accent()).text_color(theme::on_accent())
+    } else {
+        pill.bg(theme::surface_raised())
+            .text_color(theme::text_soft())
+            .hover(|pill| pill.bg(theme::border_strong()))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unread {
     None,

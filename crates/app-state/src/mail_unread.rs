@@ -18,9 +18,26 @@ const META_MAIL_OPEN_IN_APP: &str = "rail.mail.open_in_app";
 const META_MAIL_NATIVE_VIEW: &str = "rail.mail.native_view";
 const DEMO_UNREAD: u32 = 4;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum MailFilter {
+    All,
+    Unread,
+    Files,
+}
+
+impl MailFilter {
+    pub fn matches(self, mail: &InboxMail) -> bool {
+        match self {
+            Self::All => true,
+            Self::Unread => !mail.is_read,
+            Self::Files => mail.has_attachments,
+        }
+    }
+}
+
 /// The rail, the mail list and the Mail pane redraw on `AppEvent::Mail`, not on every
 /// state change.
-pub(crate) fn mail_changed(cx: &mut Context<AppState>) {
+pub fn mail_changed(cx: &mut Context<AppState>) {
     cx.emit(AppEvent::Mail);
     cx.notify();
 }
@@ -68,6 +85,10 @@ pub fn initial_mail_messages(demo: bool) -> Vec<InboxMail> {
         from_address: String::new(),
         received: Some(now - chrono::Duration::minutes(minutes_ago)),
         preview: preview.to_owned(),
+        has_attachments: index == 5,
+        flagged: false,
+        draft: false,
+        parent: "inbox".into(),
         is_read,
         web_link: OUTLOOK_MAIL_URL.to_owned(),
     })
@@ -75,6 +96,11 @@ pub fn initial_mail_messages(demo: bool) -> Vec<InboxMail> {
 }
 
 impl AppState {
+    pub fn set_mail_filter(&mut self, filter: MailFilter, cx: &mut Context<Self>) {
+        self.mail_filter = filter;
+        mail_changed(cx);
+    }
+
     pub fn set_mail_in_rail(&mut self, enabled: bool, cx: &mut Context<Self>) {
         self.mail_in_rail = enabled;
         let _ = self
@@ -138,42 +164,7 @@ impl AppState {
     }
 
     pub fn refresh_mail_messages(&mut self, cx: &mut Context<Self>) {
-        if self.mode.demo || !self.mail_in_rail || !self.mail_native_view {
-            return;
-        }
-        let Some(engine) = self.engine.clone() else {
-            return;
-        };
-        self.mail_list_generation += 1;
-        let generation = self.mail_list_generation;
-        let receiver = runtime::spawn(async move { engine.remote().inbox_messages().await });
-        cx.spawn(async move |this, cx| {
-            let Ok(result) = receiver.await else {
-                return;
-            };
-            this.update(cx, |state, cx| {
-                if state.mail_list_generation != generation {
-                    return;
-                }
-                state.mail_messages_loaded = true;
-                match result {
-                    Ok(messages) => {
-                        state.mail_messages_failed = false;
-                        state.mail_messages = messages;
-                    }
-                    Err(error) => {
-                        if !std::mem::replace(&mut state.mail_messages_failed, true) {
-                            crate::diagnostics::record(format!(
-                                "mail: inbox list not read: {error}"
-                            ));
-                        }
-                    }
-                }
-                mail_changed(cx);
-            })
-            .ok();
-        })
-        .detach();
+        self.load_mail_page(false, cx);
     }
 
     /// Starts the poll once; each round skips the request while the button is hidden.
@@ -199,7 +190,11 @@ impl AppState {
     /// The count always; the list only while it is on screen (not under full Outlook).
     fn poll_mail(&mut self, cx: &mut Context<Self>) {
         self.refresh_mail_unread(cx);
-        if self.mail_list_open && self.mail_outlook.is_none() {
+        if self.mail_list_open
+            && self.mail_outlook.is_none()
+            && self.mail_messages.len() <= 50
+            && !self.mailbox.busy
+        {
             self.refresh_mail_messages(cx);
         }
     }

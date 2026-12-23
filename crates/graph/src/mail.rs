@@ -10,11 +10,11 @@ use crate::error::{Error, Result};
 use crate::urls;
 
 /// The Teams client holds `Mail.ReadWrite` on Graph; a narrower `Mail.Read` is not granted to it.
-const MAIL_SCOPE: &str = "Mail.ReadWrite";
+pub(crate) const MAIL_SCOPE: &str = "Mail.ReadWrite";
 
 /// A 200 answer that does not parse. The body is left out: it can hold a subject, a sender or
 /// the text of a mail, and errors end up in the diagnostics log.
-fn unexpected_shape(url: &str) -> Error {
+pub(crate) fn unexpected_shape(url: &str) -> Error {
     Error::from(session::Error::Api {
         status: 200,
         url: url.to_owned(),
@@ -26,13 +26,13 @@ fn unexpected_shape(url: &str) -> Error {
 impl Graph {
     pub async fn inbox_unread_count(&self) -> Result<u32> {
         let url = urls::inbox_unread();
-        let body = self.get(&url, &Scope::graph(MAIL_SCOPE)).await?;
+        let body = self.mail_get(&url).await?;
         parse_unread_count(&body).ok_or_else(|| unexpected_shape(&url))
     }
 }
 
 /// Enough of an inbox message for one row of the list; `web_link` opens it in Outlook on the web.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct InboxMail {
     pub id: String,
     pub subject: String,
@@ -41,6 +41,10 @@ pub struct InboxMail {
     pub received: Option<DateTime<Utc>>,
     pub preview: String,
     pub is_read: bool,
+    pub flagged: bool,
+    pub draft: bool,
+    pub parent: String,
+    pub has_attachments: bool,
     pub web_link: String,
 }
 
@@ -49,7 +53,7 @@ const INBOX_LIST_SIZE: usize = 50;
 impl Graph {
     pub async fn inbox_messages(&self) -> Result<Vec<InboxMail>> {
         let url = urls::inbox_messages(INBOX_LIST_SIZE);
-        let body = self.get(&url, &Scope::graph(MAIL_SCOPE)).await?;
+        let body = self.mail_get(&url).await?;
         if body.get("value").and_then(Value::as_array).is_none() {
             return Err(unexpected_shape(&url));
         }
@@ -58,7 +62,7 @@ impl Graph {
 }
 
 /// One message opened from the list, for the native preview.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct MailMessage {
     pub id: String,
     pub subject: String,
@@ -76,20 +80,20 @@ pub struct MailMessage {
 impl Graph {
     pub async fn mail_message(&self, id: &str) -> Result<MailMessage> {
         let url = urls::mail_message_body(id);
-        let body = self.get(&url, &Scope::graph(MAIL_SCOPE)).await?;
+        let body = self.mail_get(&url).await?;
         parse_mail_message(&body).ok_or_else(|| unexpected_shape(&url))
     }
 
     /// Reading the body through Graph does not mark it read, unlike opening it in Outlook.
-    pub async fn mark_mail_read(&self, id: &str) -> Result<()> {
+    pub async fn set_mail_read(&self, id: &str, read: bool) -> Result<()> {
         let url = urls::mail_message(id);
         let answer = self
-            .session()
+            .mail_session()?
             .request(
                 Method::Patch,
                 &url,
                 &Scope::graph(MAIL_SCOPE),
-                Some(json!({"isRead": true})),
+                Some(json!({"isRead": read})),
             )
             .await?;
         if !answer.is_success() {
@@ -210,6 +214,11 @@ pub(crate) fn parse_inbox_messages(body: &Value) -> Vec<InboxMail> {
                     .split_whitespace()
                     .collect::<Vec<_>>()
                     .join(" "),
+                has_attachments: message["hasAttachments"].as_bool().unwrap_or(false),
+                flagged: message.pointer("/flag/flagStatus").and_then(Value::as_str)
+                    == Some("flagged"),
+                draft: message["isDraft"].as_bool().unwrap_or(false),
+                parent: text(message.get("parentFolderId")),
                 is_read: message
                     .get("isRead")
                     .and_then(Value::as_bool)
@@ -255,6 +264,7 @@ mod tests {
             {
                 "id": "AAMk1",
                 "subject": " Release notes ",
+                "hasAttachments": true,
                 "from": {"emailAddress": {"name": "Mara Lindqvist", "address": "mara@contoso.com"}},
                 "receivedDateTime": "2026-11-22T09:30:00Z",
                 "bodyPreview": "Hi all,\r\n\r\nthe notes   are ready",
@@ -284,6 +294,8 @@ mod tests {
             )
         );
         assert!(!mails[0].is_read);
+        assert!(mails[0].has_attachments);
+        assert!(!mails[1].has_attachments);
         assert!(mails[1].is_read);
         assert_eq!(mails[1].from_name, "noreply@contoso.com");
         assert_eq!(mails[1].received, None);
@@ -297,6 +309,7 @@ mod tests {
             "/v1.0/me/mailFolders/inbox/messages?$orderby=receivedDateTime%20desc&$top=50&$select="
         ));
         assert!(url.contains(",isRead,"));
+        assert!(url.contains(",hasAttachments,"));
         assert!(!url.contains("$filter"));
         assert!(!url.contains(' '));
     }

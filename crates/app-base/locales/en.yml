@@ -452,16 +452,38 @@ settings:
     call_queue: "Call queue calls"
     delegate: "Delegated calls"
 mail:
+  folders: Folders
+  new: New mail
+  inbox: Inbox
+  sentitems: Sent
+  drafts: Drafts
+  archive: Archive
+  deleteditems: Deleted
+  junkemail: Junk
+  more: Load more
+  edit: Edit draft
+  reply_all: Reply all
+  bcc: "Bcc:"
+  subject: Subject
+  flag: Flag
+  unflag: Clear flag
+  permanent: Delete permanently?
+  invalid: Check the recipient addresses
+  discard: Close without saving changes?
+  sent: Message sent
+  saved: Draft saved
+  failed: Action failed. Check Outlook before retrying.
+  offline: Showing cached mail
   refresh: Refresh
   open_outlook: Open Outlook
-  loading: Loading the inbox…
-  no_mail: No mail in the inbox
+  loading: Loading mail…
+  no_mail: No messages
   no_subject: (No subject)
   pick_message: Pick a message to read it here
   loading_message: Loading the message…
   preview_failed: This message could not be loaded
   preview_truncated: This message is long; open it in Outlook to see the rest
-  list_failed: The inbox could not be loaded
+  list_failed: Could not refresh mail
   open_in_outlook: Open in Outlook
   to: "To:"
   cc: "Cc:"

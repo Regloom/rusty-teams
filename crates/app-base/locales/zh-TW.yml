@@ -78,6 +78,9 @@ settings:
     soft_focus_strength: "柔焦強度"
     test_call_detail: "回音測試機器人，檢查喇叭與麥克風"
   help:
+    mail_native_view: "郵件 (Rusty Teams)"
+    mail_native_view_on_detail: "Rusty Teams · 收件匣"
+    mail_native_view_off_detail: "開啟 Outlook"
     caption_client: 用戶端
     caption_paths: 路徑
     caption_packages: 支援套件
@@ -227,6 +230,14 @@ settings:
     picker_connect_hint: 請至「設定 › 行事曆」連接 Google
     ics_name_placeholder: "國定假日"
   general:
+    mail_in_rail: "郵件"
+    mail_in_rail_detail_browser: "開啟 Outlook · 瀏覽器"
+    mail_in_rail_detail_embedded: "開啟 Outlook · Rusty Teams"
+    mail_open_in_app: "郵件 · Rusty Teams"
+    mail_open_in_app_detail: "在 Outlook 中開啟"
+    mail_browser: "瀏覽器"
+    mail_browser_detail: "Outlook · 瀏覽器"
+    sign_in_browser_browserless: "裝置代碼"
     auto_start: 自動啟動 Teams
     open_in_background: 在背景中開啟應用程式
     reopen_last_view: "重新開啟上次停留的位置"
@@ -440,7 +451,45 @@ settings:
     call_group: "轉接的通話"
     call_queue: "通話佇列來電"
     delegate: "代理通話"
+mail:
+  folders: 資料夾
+  new: "新增郵件"
+  inbox: "收件匣"
+  sentitems: "寄件備份"
+  drafts: "草稿"
+  archive: "封存"
+  deleteditems: "刪除的郵件"
+  junkemail: "垃圾郵件"
+  more: "載入更多"
+  edit: "編輯草稿"
+  reply_all: "全部回覆"
+  bcc: "密件副本"
+  subject: "主旨"
+  flag: "加上旗標"
+  unflag: "清除旗標"
+  permanent: "永久刪除？"
+  invalid: "請檢查收件者地址"
+  discard: "不儲存並關閉？"
+  sent: "郵件已寄出"
+  saved: "草稿已儲存"
+  failed: "操作失敗。重試前請檢查 Outlook。"
+  offline: "快取的郵件"
+  refresh: "重新整理"
+  open_outlook: "開啟 Outlook"
+  loading: "正在載入…"
+  no_mail: "沒有郵件"
+  no_subject: "（無主旨）"
+  pick_message: "請選擇郵件"
+  loading_message: "正在載入…"
+  preview_failed: "無法開啟郵件"
+  preview_truncated: "請在 Outlook 中查看完整郵件。"
+  list_failed: "無法重新整理"
+  open_in_outlook: "在 Outlook 中開啟"
+  to: "收件者"
+  cc: "副本"
+  attachments_in_outlook: "在 Outlook 中檢視附件"
 rail:
+  mail: "郵件"
   activity: 最新動態
   chat: 聊天
   chat_short: 聊天

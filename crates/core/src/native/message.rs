@@ -67,7 +67,8 @@ pub(crate) fn graph_message_json(conversation_id: &str, native: &Value) -> Optio
     let forwards = forward_contexts(properties);
     let forward_ids: Vec<String> = forwards.iter().map(|context| context.id.clone()).collect();
     let body = graph_body(&content.replace("\r\n", "\n"), &forward_ids);
-    let mut attachments = file_attachments(properties);
+    let mut blocked = Vec::new();
+    let mut attachments = file_attachments(properties, &mut blocked);
     attachments.extend(card_attachments(properties));
     if message_type == "RichText/Media_Card" {
         attachments.extend(swift_attachments(content));
@@ -90,6 +91,17 @@ pub(crate) fn graph_message_json(conversation_id: &str, native: &Value) -> Optio
     } else {
         body.html
     };
+    for name in blocked {
+        if message_type == "Text" {
+            html.push_str(&format!("\n⚠ {name} (blocked by security policy)"));
+        } else {
+            let safe = name
+                .replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;");
+            html.push_str(&format!("<p>⚠ {safe} (blocked by security policy)</p>"));
+        }
+    }
     for marker in &attachments {
         let Some(attachment_id) = marker["id"].as_str() else {
             continue;
@@ -188,10 +200,41 @@ fn mentions(properties: &Value, texts: &std::collections::HashMap<String, String
     )
 }
 
-fn file_attachments(properties: &Value) -> Vec<Value> {
-    json_list(&properties["files"])
+fn file_attachments(properties: &Value, blocked: &mut Vec<String>) -> Vec<Value> {
+    let files = json_list(&properties["files"]);
+    let violation = &properties["policy_violation"];
+    let single_blocked = files.len() == 1
+        && !violation.is_null()
+        && violation != false
+        && !matches!(
+            violation.as_str().map(str::trim),
+            Some("" | "null" | "false")
+        );
+    files
         .iter()
         .filter_map(|file| {
+            let flagged =
+                |v: &Value| v == true || v.as_str().is_some_and(|s| s.eq_ignore_ascii_case("true"));
+            if single_blocked
+                || flagged(&file["isMalware"])
+                || flagged(&file["fileInfo"]["isMalware"])
+                || !file["malware"].is_null()
+                || matches!(
+                    file["state"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_ascii_lowercase()
+                        .as_str(),
+                    "blocked" | "malware" | "malicious" | "infected" | "quarantined"
+                )
+            {
+                blocked.push(
+                    text(file, &["fileName", "title"])
+                        .unwrap_or("File")
+                        .to_owned(),
+                );
+                return None;
+            }
             let id = text(file, &["itemid", "id"])?;
             let url = file
                 .pointer("/fileInfo/fileUrl")
@@ -414,6 +457,40 @@ mod tests {
                 Some(crate::stored::GroupMentionKind::Channel)
             ]
         );
+    }
+
+    #[test]
+    fn mail_and_chat_file_verdicts_keep_safe_siblings() {
+        let bad = json!({"itemid":"a","fileName":"<unsafe>","fileInfo":{"isMalware":true,"fileUrl":"https://example.test/bad"}});
+        let safe = json!({"itemid":"b","objectUrl":"https://example.test/safe"});
+        let msg = native(
+            "RichText/Html",
+            "hello",
+            json!({"files":[bad,safe],"policy_violation":true}),
+        );
+        let graph = graph_message(CHAT, &msg).unwrap();
+        assert_eq!(graph.attachments.len(), 1);
+        assert_eq!(
+            graph.attachments[0].content_url.as_deref(),
+            Some("https://example.test/safe")
+        );
+        assert!(
+            graph
+                .body
+                .unwrap()
+                .content
+                .unwrap()
+                .contains("&lt;unsafe&gt;")
+        );
+        for verdict in [
+            json!({"policy_violation":true,"files":[safe]}),
+            json!({"files":[{"state":"Quarantined"}]}),
+            json!({"files":[{"malware":{}}]}),
+        ] {
+            let mut blocked = vec![];
+            assert!(file_attachments(&verdict, &mut blocked).is_empty());
+            assert_eq!(blocked.len(), 1);
+        }
     }
 
     #[test]

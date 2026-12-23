@@ -1114,6 +1114,8 @@ pub fn seed_personal(store: &Store) {
 
 pub fn seed(store: &Store) {
     seed_chats(store);
+    // Keep demo mail in the synthetic inbox instead of opening the browser's real mailbox.
+    let _ = store.set_meta("rail.mail.native_view", "true");
     let teams: Vec<TeamRecord> = DEMO_TEAMS
         .iter()
         .map(|(id, name, _)| TeamRecord {

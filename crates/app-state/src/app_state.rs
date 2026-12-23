@@ -331,6 +331,11 @@ pub struct AppState {
     pub mail_unread: Option<u32>,
     /// Newest first; filled while the Mail tab is open.
     pub mail_messages: Vec<graph::InboxMail>,
+    pub mailbox: crate::mail_workspace::Mailbox,
+    pub(crate) responding_events: HashSet<String>,
+    pub mail_filter: crate::mail_unread::MailFilter,
+    pub mail_read_pending: HashSet<String>,
+    pub mail_read_failed: HashMap<String, bool>,
     pub mail_messages_loaded: bool,
     /// The last list request failed; the list keeps what it had.
     pub mail_messages_failed: bool,
@@ -664,6 +669,11 @@ impl AppState {
             mail_native_view,
             mail_unread: crate::mail_unread::initial_mail_unread(mode.demo),
             mail_messages: crate::mail_unread::initial_mail_messages(mode.demo),
+            mailbox: crate::mail_workspace::Mailbox::default(),
+            responding_events: HashSet::new(),
+            mail_filter: crate::mail_unread::MailFilter::All,
+            mail_read_pending: HashSet::new(),
+            mail_read_failed: HashMap::new(),
             mail_messages_loaded: mode.demo,
             mail_messages_failed: false,
             mail_list_open: false,

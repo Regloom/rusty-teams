@@ -78,6 +78,9 @@ settings:
     soft_focus_strength: "Siła zmiękczenia"
     test_call_detail: "Bot echa, sprawdza głośnik i mikrofon"
   help:
+    mail_native_view: "Poczta (Rusty Teams)"
+    mail_native_view_on_detail: "Rusty Teams · Odebrane"
+    mail_native_view_off_detail: "Otwórz Outlook"
     caption_client: KLIENT
     caption_paths: ŚCIEŻKI
     caption_packages: PAKIETY DIAGNOSTYCZNE
@@ -227,6 +230,14 @@ settings:
     picker_connect_hint: Połącz z Google w Ustawienia › Kalendarz
     ics_name_placeholder: "Święta"
   general:
+    mail_in_rail: "Poczta"
+    mail_in_rail_detail_browser: "Otwórz Outlook · Przeglądarka"
+    mail_in_rail_detail_embedded: "Otwórz Outlook · Rusty Teams"
+    mail_open_in_app: "Poczta · Rusty Teams"
+    mail_open_in_app_detail: "Otwórz w Outlook"
+    mail_browser: "Przeglądarka"
+    mail_browser_detail: "Outlook · Przeglądarka"
+    sign_in_browser_browserless: "Kod urządzenia"
     auto_start: Automatycznie uruchamiaj Teams
     open_in_background: Otwieraj aplikację w tle
     reopen_last_view: "Wracaj do ostatniego miejsca"
@@ -440,7 +451,45 @@ settings:
     call_group: "Przekazane połączenia"
     call_queue: "Połączenia z kolejki"
     delegate: "Połączenia delegowane"
+mail:
+  folders: Foldery
+  new: "Nowa wiadomość"
+  inbox: "Odebrane"
+  sentitems: "Wysłane"
+  drafts: "Wersje robocze"
+  archive: "Archiwum"
+  deleteditems: "Usunięte"
+  junkemail: "Spam"
+  more: "Wczytaj więcej"
+  edit: "Edytuj szkic"
+  reply_all: "Odpowiedz wszystkim"
+  bcc: "UDW"
+  subject: "Temat"
+  flag: "Oflaguj"
+  unflag: "Usuń flagę"
+  permanent: "Usunąć trwale?"
+  invalid: "Sprawdź adresy odbiorców"
+  discard: "Zamknąć bez zapisywania?"
+  sent: "Wysłano"
+  saved: "Zapisano szkic"
+  failed: "Błąd. Przed ponowną próbą sprawdź Outlook."
+  offline: "Wiadomość z pamięci podręcznej"
+  refresh: "Odśwież"
+  open_outlook: "Otwórz Outlook"
+  loading: "Wczytywanie…"
+  no_mail: "Brak wiadomości"
+  no_subject: "(Bez tematu)"
+  pick_message: "Wybierz wiadomość"
+  loading_message: "Wczytywanie…"
+  preview_failed: "Nie można otworzyć wiadomości"
+  preview_truncated: "Pełna treść w Outlook."
+  list_failed: "Nie można odświeżyć"
+  open_in_outlook: "Otwórz w Outlook"
+  to: "Do"
+  cc: "DW"
+  attachments_in_outlook: "Załączniki w Outlook"
 rail:
+  mail: "Poczta"
   activity: Aktywność
   chat: Czat
   chat_short: Czat

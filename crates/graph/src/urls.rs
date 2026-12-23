@@ -79,7 +79,7 @@ pub fn inbox_messages(top: usize) -> String {
     format!(
         "{GRAPH}/v1.0/me/mailFolders/inbox/messages\
          ?$orderby=receivedDateTime%20desc&$top={top}\
-         &$select=id,subject,from,receivedDateTime,bodyPreview,isRead,webLink"
+         &$select=id,subject,from,receivedDateTime,bodyPreview,isRead,hasAttachments,webLink,flag,isDraft,parentFolderId,body"
     )
 }
 

@@ -5,6 +5,7 @@ mod error;
 mod files;
 mod library;
 mod mail;
+pub mod mail_actions;
 mod mailbox;
 mod models;
 mod outgoing;

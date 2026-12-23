@@ -78,6 +78,9 @@ settings:
     soft_focus_strength: "Сила м’якого фокуса"
     test_call_detail: "Ехо-бот, перевіряє ваш динамік і мікрофон"
   help:
+    mail_native_view: "Пошта (Rusty Teams)"
+    mail_native_view_on_detail: "Rusty Teams · Вхідні"
+    mail_native_view_off_detail: "Відкрити Outlook"
     caption_client: КЛІЄНТ
     caption_paths: ШЛЯХИ
     caption_packages: ПАКЕТИ ПІДТРИМКИ
@@ -227,6 +230,14 @@ settings:
     picker_connect_hint: Підключіть Google у розділі Параметри › Календар
     ics_name_placeholder: "Свята"
   general:
+    mail_in_rail: "Пошта"
+    mail_in_rail_detail_browser: "Відкрити Outlook · Браузер"
+    mail_in_rail_detail_embedded: "Відкрити Outlook · Rusty Teams"
+    mail_open_in_app: "Пошта · Rusty Teams"
+    mail_open_in_app_detail: "Відкрити в Outlook"
+    mail_browser: "Браузер"
+    mail_browser_detail: "Outlook · Браузер"
+    sign_in_browser_browserless: "Код пристрою"
     auto_start: Автоматично запускати Teams
     open_in_background: Відкривати застосунок у фоновому режимі
     reopen_last_view: "Відкривати там, де ви зупинилися"
@@ -440,7 +451,45 @@ settings:
     call_group: "Переадресовані виклики"
     call_queue: "Виклики з черги"
     delegate: "Делеговані виклики"
+mail:
+  folders: Папки
+  new: "Новий лист"
+  inbox: "Вхідні"
+  sentitems: "Надіслані"
+  drafts: "Чернетки"
+  archive: "Архів"
+  deleteditems: "Видалені"
+  junkemail: "Спам"
+  more: "Завантажити ще"
+  edit: "Змінити чернетку"
+  reply_all: "Відповісти всім"
+  bcc: "Прихована копія"
+  subject: "Тема"
+  flag: "Позначити"
+  unflag: "Зняти позначку"
+  permanent: "Видалити назавжди?"
+  invalid: "Перевірте адреси отримувачів"
+  discard: "Закрити без збереження?"
+  sent: "Лист надіслано"
+  saved: "Чернетку збережено"
+  failed: "Помилка. Перед повторною спробою перевірте Outlook."
+  offline: "Лист із кешу"
+  refresh: "Оновити"
+  open_outlook: "Відкрити Outlook"
+  loading: "Завантаження…"
+  no_mail: "Листів немає"
+  no_subject: "(Без теми)"
+  pick_message: "Виберіть лист"
+  loading_message: "Завантаження…"
+  preview_failed: "Не вдалося відкрити лист"
+  preview_truncated: "Повний текст доступний в Outlook."
+  list_failed: "Не вдалося оновити"
+  open_in_outlook: "Відкрити в Outlook"
+  to: "Кому"
+  cc: "Копія"
+  attachments_in_outlook: "Вкладення в Outlook"
 rail:
+  mail: "Пошта"
   activity: Дії
   chat: Чат
   chat_short: "Чат"

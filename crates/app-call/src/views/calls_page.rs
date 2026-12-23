@@ -45,7 +45,7 @@ const DIAL_NARROW_FIELD: NarrowField = NarrowField {
     input_min_width: INPUT_MIN_WIDTH - (DIAL_WIDTH - DIAL_NARROW_WIDTH),
 };
 const HISTORY_HEADER_HEIGHT: f32 = 52.;
-const HISTORY_FILTER_HEIGHT: f32 = 24.;
+const HISTORY_FILTER_HEIGHT: f32 = app_ui_kit::widgets::FILTER_HEIGHT;
 const CALL_BUTTON_HEIGHT: f32 = 32.;
 const FALLBACK_VIEWPORT: f32 = 900.;
 const VIEWPORT_MARGIN: f32 = 300.;
@@ -192,32 +192,15 @@ fn history_filters(state: &Entity<AppState>, current: HistoryFilter) -> AnyEleme
     let pills = filters.map(|(index, filter)| {
         let selected = filter == current;
         let state = state.clone();
-        div()
-            .id(SharedString::from(format!(
-                "calls-filter-{}",
-                filter.label()
-            )))
-            .debug_selector(move || history_filter_selector(index))
-            .h(px(HISTORY_FILTER_HEIGHT))
-            .px(px(10.))
-            .flex()
-            .flex_none()
-            .items_center()
-            .rounded_full()
-            .cursor_pointer()
-            .text_size(px(12.))
-            .when(selected, |pill| {
-                pill.bg(theme::accent()).text_color(theme::on_accent())
-            })
-            .when(!selected, |pill| {
-                pill.bg(theme::surface_raised())
-                    .text_color(theme::text_soft())
-                    .hover(|pill| pill.bg(theme::border_strong()))
-            })
-            .child(filter.label())
-            .on_click(move |_, _, cx| {
-                state.update(cx, |state, cx| state.set_call_history_filter(filter, cx))
-            })
+        app_ui_kit::widgets::filter_pill(
+            SharedString::from(format!("calls-filter-{}", filter.label())),
+            selected,
+        )
+        .debug_selector(move || history_filter_selector(index))
+        .child(filter.label())
+        .on_click(move |_, _, cx| {
+            state.update(cx, |state, cx| state.set_call_history_filter(filter, cx))
+        })
     });
     // Filters that together are wider than History wrap onto a second line.
     h_flex()

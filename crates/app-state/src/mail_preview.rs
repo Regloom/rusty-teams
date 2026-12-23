@@ -146,7 +146,7 @@ fn unwrap_children(span: Span) -> Span {
 /// Newsletters can carry megabytes of HTML; the preview shows the start of them.
 const MAX_BODY_BYTES: usize = 256 * 1024;
 
-fn cut_body(html: &str) -> (&str, bool) {
+pub(crate) fn cut_body(html: &str) -> (&str, bool) {
     if html.len() <= MAX_BODY_BYTES {
         return (html, false);
     }
@@ -179,7 +179,7 @@ fn demo_message(mail: &InboxMail) -> MailMessage {
              <p>Thanks,<br><b>{}</b></p>",
             mail.preview, mail.from_name
         ),
-        has_attachments: false,
+        has_attachments: mail.has_attachments,
         web_link: mail.web_link.clone(),
     }
 }
@@ -188,11 +188,21 @@ impl AppState {
     /// Loads the message into the preview. An unread one is then marked read on the server, as
     /// Outlook does when it opens one; its row and the badge follow only once that succeeded.
     pub fn preview_mail(&mut self, mail: &InboxMail, cx: &mut Context<Self>) {
+        if self.mailbox.busy || self.mailbox.composer.is_some() {
+            return;
+        }
         if self.mail_preview.as_ref().is_some_and(|preview| {
             preview.id() == mail.id && !matches!(preview, MailPreview::Failed { .. })
         }) {
             return;
         }
+        self.mailbox.preview_generation += 1;
+        self.mailbox.manual_read = false;
+        let generation = self.mailbox.preview_generation;
+        self.mailbox.files.clear();
+        self.mailbox.inline.clear();
+        self.mailbox.status = None;
+        self.mailbox.confirm = None;
         if self.mode.demo {
             let message = demo_message(mail);
             let (blocks, truncated) = mail_blocks(&message.body_html);
@@ -201,26 +211,36 @@ impl AppState {
                 blocks,
                 truncated,
             });
-            self.mark_mail_read_locally(&mail.id);
+            self.set_mail_read(&mail.id, true, cx);
             mail_changed(cx);
             return;
         }
+        let id = mail.id.clone();
+        let cached = self
+            .mailbox
+            .cached
+            .iter()
+            .find(|m| m.id == id && !m.body_html.is_empty());
+        self.mail_preview = Some(if let Some(message) = cached {
+            let (blocks, truncated) = mail_blocks(&message.body_html);
+            MailPreview::Ready {
+                message: Box::new(message.clone()),
+                blocks,
+                truncated,
+            }
+        } else if self.engine.is_none() {
+            MailPreview::Failed { id: id.clone() }
+        } else {
+            MailPreview::Loading { id: id.clone() }
+        });
+        mail_changed(cx);
         let Some(engine) = self.engine.clone() else {
             return;
         };
-        let id = mail.id.clone();
-        let unread = !mail.is_read;
-        self.mail_preview = Some(MailPreview::Loading { id: id.clone() });
-        mail_changed(cx);
         let receiver = runtime::spawn(async move {
             let message = engine.remote().mail_message(&id).await?;
             let (blocks, truncated) = mail_blocks(&message.body_html);
-            let marked = if unread {
-                Some(engine.remote().mark_mail_read(&id).await)
-            } else {
-                None
-            };
-            Ok::<_, graph::Error>((message, blocks, truncated, marked))
+            Ok::<_, graph::Error>((message, blocks, truncated))
         });
         let id = mail.id.clone();
         cx.spawn(async move |this, cx| {
@@ -228,17 +248,23 @@ impl AppState {
                 return;
             };
             this.update(cx, |state, cx| {
-                if state.mail_preview.as_ref().map(MailPreview::id) != Some(id.as_str()) {
+                if state.mailbox.preview_generation != generation
+                    || state.mail_preview.as_ref().map(MailPreview::id) != Some(id.as_str())
+                {
                     return;
                 }
                 state.mail_preview = Some(match result {
-                    Ok((message, blocks, truncated, marked)) => {
-                        match marked {
-                            Some(Ok(())) => state.mark_mail_read_locally(&message.id),
-                            Some(Err(error)) => crate::diagnostics::record(format!(
-                                "mail: message not marked read: {error}"
-                            )),
-                            None => {}
+                    Ok((message, blocks, truncated)) => {
+                        if message.has_attachments
+                            || message.body_html.to_ascii_lowercase().contains("cid:")
+                        {
+                            state.load_mail_files(&message, cx);
+                        }
+                        if state.mailbox.folder == 0
+                            && state.mailbox.query.is_empty()
+                            && !state.mailbox.manual_read
+                        {
+                            state.set_mail_read(&message.id, true, cx);
                         }
                         MailPreview::Ready {
                             message: Box::new(message),
@@ -246,12 +272,15 @@ impl AppState {
                             truncated,
                         }
                     }
-                    Err(error) => {
-                        crate::diagnostics::record(format!("mail: message not read: {error}"));
+                    Err(_) => {
+                        if matches!(state.mail_preview, Some(MailPreview::Ready { .. })) {
+                            state.mailbox.status = Some("mail.offline");
+                            mail_changed(cx);
+                            return;
+                        }
                         MailPreview::Failed { id }
                     }
                 });
-                state.refresh_mail_unread(cx);
                 mail_changed(cx);
             })
             .ok();
@@ -259,21 +288,72 @@ impl AppState {
         .detach();
     }
 
-    /// The row turns read at once instead of on the next poll, and the badge follows. A list
-    /// request already in flight could still hold it as unread, so its answer is dropped.
-    pub(crate) fn mark_mail_read_locally(&mut self, id: &str) {
+    pub fn set_mail_read(&mut self, id: &str, read: bool, cx: &mut Context<Self>) {
+        if self.mode.read_only
+            || self.mail_read_pending.contains(id)
+            || !self
+                .mail_messages
+                .iter()
+                .any(|m| m.id == id && m.is_read != read)
+        {
+            return;
+        }
+        self.mail_read_failed.remove(id);
+        if self.mode.demo {
+            self.apply_mail_read(id, read);
+            mail_changed(cx);
+            return;
+        }
+        let Some(engine) = self.engine.clone() else {
+            self.mail_read_failed.insert(id.to_owned(), read);
+            mail_changed(cx);
+            return;
+        };
+        self.mail_read_pending.insert(id.to_owned());
+        mail_changed(cx);
+        let target = id.to_owned();
+        let receiver =
+            runtime::spawn(async move { engine.remote().set_mail_read(&target, read).await });
+        let id = id.to_owned();
+        cx.spawn(async move |this, cx| {
+            let saved = matches!(receiver.await, Ok(Ok(())));
+            this.update(cx, |state, cx| {
+                state.mail_read_pending.remove(&id);
+                if saved {
+                    state.apply_mail_read(&id, read);
+                    state.refresh_mail_unread(cx);
+                } else {
+                    state.mail_read_failed.insert(id, read);
+                }
+                mail_changed(cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    // Ignore polls started before the write; they may still show the previous state.
+    fn apply_mail_read(&mut self, id: &str, read: bool) {
         let Some(mail) = self
             .mail_messages
             .iter_mut()
-            .find(|mail| mail.id == id && !mail.is_read)
+            .find(|mail| mail.id == id && mail.is_read != read)
         else {
             return;
         };
-        mail.is_read = true;
+        mail.is_read = read;
         self.mail_list_generation += 1;
+        self.mailbox.loading = false;
+        if self.mailbox.folder != 0 || !self.mailbox.query.is_empty() {
+            return;
+        }
         self.mail_count_generation += 1;
         if let Some(unread) = self.mail_unread.as_mut() {
-            *unread = unread.saturating_sub(1);
+            *unread = if read {
+                unread.saturating_sub(1)
+            } else {
+                unread.saturating_add(1)
+            };
         }
     }
 }
@@ -281,6 +361,22 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mail_filters_follow_read_state_and_attachment_flags() {
+        use crate::mail_unread::{MailFilter, initial_mail_messages};
+        let mut rows = initial_mail_messages(true);
+        assert!(rows.iter().all(|row| MailFilter::All.matches(row)));
+        let row = rows.iter_mut().find(|m| m.has_attachments).unwrap();
+        assert!(demo_message(row).has_attachments);
+        row.is_read = true;
+        assert!(!MailFilter::Unread.matches(row));
+        assert!(MailFilter::Files.matches(row));
+        row.is_read = false;
+        assert!(MailFilter::Unread.matches(row));
+        row.has_attachments = false;
+        assert!(!MailFilter::Files.matches(row));
+    }
 
     #[test]
     fn a_huge_body_is_cut_on_a_character_boundary() {

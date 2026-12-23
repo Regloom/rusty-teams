@@ -78,6 +78,9 @@ settings:
     soft_focus_strength: Intensità messa a fuoco morbida
     test_call_detail: "Bot Echo, controlla altoparlante e microfono"
   help:
+    mail_native_view: "Posta (Rusty Teams)"
+    mail_native_view_on_detail: "Rusty Teams · Posta in arrivo"
+    mail_native_view_off_detail: "Apri Outlook"
     caption_client: CLIENT
     caption_paths: PERCORSI
     caption_packages: PACCHETTI DI SUPPORTO
@@ -227,6 +230,14 @@ settings:
     picker_connect_hint: Connetti Google in Impostazioni › Calendario
     ics_name_placeholder: Festività
   general:
+    mail_in_rail: "Posta"
+    mail_in_rail_detail_browser: "Apri Outlook · Browser"
+    mail_in_rail_detail_embedded: "Apri Outlook · Rusty Teams"
+    mail_open_in_app: "Posta · Rusty Teams"
+    mail_open_in_app_detail: "Apri in Outlook"
+    mail_browser: "Browser"
+    mail_browser_detail: "Outlook · Browser"
+    sign_in_browser_browserless: "Codice dispositivo"
     auto_start: Avvia automaticamente Teams
     open_in_background: "Apri l'applicazione in background"
     reopen_last_view: Riprendi da dove avevi lasciato
@@ -440,7 +451,45 @@ settings:
     call_group: Chiamate inoltrate
     call_queue: Chiamate in coda
     delegate: Chiamate delegate
+mail:
+  folders: Cartelle
+  new: "Nuova email"
+  inbox: "Posta in arrivo"
+  sentitems: "Inviati"
+  drafts: "Bozze"
+  archive: "Archivio"
+  deleteditems: "Cestino"
+  junkemail: "Spam"
+  more: "Carica altri"
+  edit: "Modifica bozza"
+  reply_all: "Rispondi a tutti"
+  bcc: "Ccn"
+  subject: "Oggetto"
+  flag: "Contrassegna"
+  unflag: "Rimuovi contrassegno"
+  permanent: "Eliminare definitivamente?"
+  invalid: "Verifica gli indirizzi"
+  discard: "Chiudere senza salvare?"
+  sent: "Messaggio inviato"
+  saved: "Bozza salvata"
+  failed: "Errore. Controlla Outlook prima di riprovare."
+  offline: "Messaggio in cache"
+  refresh: "Aggiorna"
+  open_outlook: "Apri Outlook"
+  loading: "Caricamento…"
+  no_mail: "Nessun messaggio"
+  no_subject: "(Senza oggetto)"
+  pick_message: "Seleziona un messaggio"
+  loading_message: "Caricamento…"
+  preview_failed: "Messaggio non disponibile"
+  preview_truncated: "Messaggio troncato. Continua in Outlook."
+  list_failed: "Aggiornamento non riuscito"
+  open_in_outlook: "Apri in Outlook"
+  to: "A"
+  cc: "Cc"
+  attachments_in_outlook: "Allegati disponibili in Outlook"
 rail:
+  mail: "Posta"
   activity: Attività
   chat: Chat
   chat_short: Chat

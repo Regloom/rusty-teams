@@ -230,6 +230,9 @@ impl RailView {
         let tab = item.tab;
         let sidebar = self.sidebar.clone();
         item_element(item, active)
+            .when(tab == SidebarTab::Mail, |item| {
+                item.debug_selector(|| "rail/mail".into())
+            })
             .on_click(move |_, _, cx| {
                 sidebar.update(cx, |sidebar, cx| match tab {
                     SidebarTab::Mail => sidebar.show_mail(cx),
@@ -357,7 +360,7 @@ mod tests {
     fn french_rail_uses_short_labels_and_preserves_full_tooltips() {
         let _guard = crate::i18n::locale_test_lock();
         apply_locale("fr");
-        let items = rail_items(0, 0, false, true, true, true, None);
+        let items = rail_items(0, 0, false, true, true, true, None, None);
         let chat = items
             .iter()
             .find(|item| item.tab == SidebarTab::Chats)

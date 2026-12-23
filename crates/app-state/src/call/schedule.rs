@@ -611,14 +611,6 @@ impl AppState {
         comment: &str,
         cx: &mut Context<Self>,
     ) {
-        if self.mode.read_only {
-            self.raise_notice(
-                app_base::ui_locale::tr("calls.notice.response_failed"),
-                None,
-                cx,
-            );
-            return;
-        }
         let Some(event) = self
             .calendar_events
             .iter()
@@ -626,20 +618,62 @@ impl AppState {
             .find(|event| event.object_id == event_key)
             .cloned()
         else {
+            self.raise_notice(
+                app_base::ui_locale::tr("calls.notice.response_failed"),
+                None,
+                cx,
+            );
             return;
         };
-        let previous = event.response;
-        let (event_id, ical_uid) = (event.object_id.clone(), event.ical_uid.clone());
+        self.respond_calendar(event, false, reply, comment, cx);
+    }
+
+    pub fn respond_to_series(
+        &mut self,
+        event: &CalendarEvent,
+        reply: Reply,
+        comment: &str,
+        cx: &mut Context<Self>,
+    ) {
+        self.respond_calendar(event.clone(), true, reply, comment, cx);
+    }
+
+    fn respond_calendar(
+        &mut self,
+        event: CalendarEvent,
+        series: bool,
+        reply: Reply,
+        comment: &str,
+        cx: &mut Context<Self>,
+    ) {
+        let (event_id, ical_uid) = forward_target(&event, series);
         let source = event.source;
         let account_id = event.account_id.clone();
         let calendar_id = event.calendar_id.clone();
-        self.set_event_response(&event, response_for(reply));
-        cx.emit(crate::app_state::AppEvent::CallHistory);
-        cx.notify();
-        let launcher = self.call_launcher.clone().filter(|_| !self.mode.demo);
-        let Some(launcher) = launcher else {
+        let launcher = self.call_launcher.clone();
+        let key = format!(
+            "{source:?}:{account_id:?}:{calendar_id:?}:{}",
+            event.series_master_id.as_ref().unwrap_or(&event.object_id)
+        );
+        if self.mode.read_only
+            || (!self.mode.demo && source == chatsvc::CalendarSource::Outlook && launcher.is_none())
+            || self.responding_events.contains(&key)
+        {
+            self.raise_notice(
+                app_base::ui_locale::tr("calls.notice.response_failed"),
+                None,
+                cx,
+            );
             return;
-        };
+        }
+        let response = response_for(reply);
+        if self.mode.demo {
+            self.set_event_response(&event, response);
+            cx.emit(crate::app_state::AppEvent::CallHistory);
+            cx.notify();
+            return;
+        }
+        self.responding_events.insert(key.clone());
         let send_response = self.rsvp_send_response;
         let comment = comment.to_owned();
         let store = self.store.clone();
@@ -650,6 +684,7 @@ impl AppState {
                 match source {
                     chatsvc::CalendarSource::Outlook => {
                         launcher
+                            .ok_or_else(|| "Calendar unavailable".to_owned())?
                             .respond_to_event(
                                 &event_id,
                                 ical_uid.as_deref(),
@@ -706,12 +741,13 @@ impl AppState {
         cx.spawn(async move |this, cx| {
             let sent = answered.await.is_ok_and(|result| result.is_ok());
             this.update(cx, |state, cx| {
+                state.responding_events.remove(&key);
                 if sent {
+                    state.set_event_response(&event, response);
+                    cx.emit(crate::app_state::AppEvent::CallHistory);
                     state.refresh_calendar(cx);
                     return;
                 }
-                state.set_event_response(&event, previous);
-                cx.emit(crate::app_state::AppEvent::CallHistory);
                 state.raise_notice(
                     app_base::ui_locale::tr("calls.notice.response_failed"),
                     None,

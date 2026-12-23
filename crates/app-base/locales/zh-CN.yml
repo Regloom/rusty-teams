@@ -78,6 +78,9 @@ settings:
     soft_focus_strength: "柔焦强度"
     test_call_detail: "通过回声机器人测试扬声器和麦克风"
   help:
+    mail_native_view: "邮件 (Rusty Teams)"
+    mail_native_view_on_detail: "Rusty Teams · 收件箱"
+    mail_native_view_off_detail: "打开 Outlook"
     caption_client: 客户端
     caption_paths: 路径
     caption_packages: 支持包
@@ -227,6 +230,14 @@ settings:
     picker_connect_hint: 在“设置”>“日历帐户”中连接 Google
     ics_name_placeholder: "节假日"
   general:
+    mail_in_rail: "邮件"
+    mail_in_rail_detail_browser: "打开 Outlook · 浏览器"
+    mail_in_rail_detail_embedded: "打开 Outlook · Rusty Teams"
+    mail_open_in_app: "邮件 · Rusty Teams"
+    mail_open_in_app_detail: "在 Outlook 中打开"
+    mail_browser: "浏览器"
+    mail_browser_detail: "Outlook · 浏览器"
+    sign_in_browser_browserless: "设备代码"
     auto_start: 自动启动 Teams
     open_in_background: 在后台打开应用程序
     reopen_last_view: "从上次离开的位置继续"
@@ -440,7 +451,45 @@ settings:
     call_group: "转接来电"
     call_queue: "呼叫队列来电"
     delegate: "委派的来电"
+mail:
+  folders: 文件夹
+  new: "新邮件"
+  inbox: "收件箱"
+  sentitems: "已发送"
+  drafts: "草稿"
+  archive: "存档"
+  deleteditems: "已删除"
+  junkemail: "垃圾邮件"
+  more: "加载更多"
+  edit: "编辑草稿"
+  reply_all: "全部答复"
+  bcc: "密送"
+  subject: "主题"
+  flag: "标记"
+  unflag: "取消标记"
+  permanent: "永久删除？"
+  invalid: "请检查收件人地址"
+  discard: "不保存并关闭？"
+  sent: "邮件已发送"
+  saved: "草稿已保存"
+  failed: "操作失败。重试前请检查 Outlook。"
+  offline: "已缓存的邮件"
+  refresh: "刷新"
+  open_outlook: "打开 Outlook"
+  loading: "正在加载…"
+  no_mail: "暂无邮件"
+  no_subject: "（无主题）"
+  pick_message: "请选择邮件"
+  loading_message: "正在加载…"
+  preview_failed: "无法打开邮件"
+  preview_truncated: "请在 Outlook 中查看全文。"
+  list_failed: "刷新失败"
+  open_in_outlook: "在 Outlook 中打开"
+  to: "收件人"
+  cc: "抄送"
+  attachments_in_outlook: "在 Outlook 中查看附件"
 rail:
+  mail: "邮件"
   activity: 活动
   chat: 聊天
   chat_short: 聊天

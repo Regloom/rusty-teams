@@ -676,7 +676,13 @@ impl SidebarView {
             SidebarTab::Calendar => state.calendar_available(),
             SidebarTab::Channels => state.mode.capabilities().teams_and_channels,
             SidebarTab::Calls => state.mode.capabilities().calls(),
-            SidebarTab::Mail => false,
+            SidebarTab::Mail => {
+                state.mail_in_rail
+                    && state.mode.capabilities().context
+                        == app_base::account_context::TeamsContext::Work
+                    && (state.mail_native_view
+                        || (state.mail_outlook.is_some() && super::mail_list::opens_in_app(state)))
+            }
             SidebarTab::Activity | SidebarTab::Chats => true,
         }
     }
@@ -713,11 +719,10 @@ impl SidebarView {
         let changed = self.tab != tab;
         let left_mail = changed && self.tab == SidebarTab::Mail;
         self.tab = tab;
-        if left_mail || tab == SidebarTab::Mail {
-            let open = tab == SidebarTab::Mail;
+        if left_mail {
             self.state.update(cx, |state, cx| {
                 state.refresh_mail_unread(cx);
-                state.set_mail_list_open(open, cx);
+                state.set_mail_list_open(false, cx);
             });
         }
         if changed {
@@ -738,6 +743,10 @@ impl SidebarView {
                 state.refresh_calendar(cx);
             }),
             SidebarTab::Calendar => self.state.update(cx, |state, cx| state.open_calendar(cx)),
+            SidebarTab::Mail => self.state.update(cx, |state, cx| {
+                state.refresh_mail_unread(cx);
+                state.set_mail_list_open(true, cx);
+            }),
             SidebarTab::Activity => {
                 let activity = self.activity_panel.read(cx).activity();
                 activity.update(cx, |activity, cx| activity.mark_seen(cx));

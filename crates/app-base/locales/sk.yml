@@ -78,6 +78,9 @@ settings:
     soft_focus_strength: "Intenzita jemného zaostrenia"
     test_call_detail: "Testovací bot ozveny overí reproduktor a mikrofón"
   help:
+    mail_native_view: "Pošta (Rusty Teams)"
+    mail_native_view_on_detail: "Rusty Teams · Doručené"
+    mail_native_view_off_detail: "Otvoriť Outlook"
     caption_client: KLIENT
     caption_paths: CESTY
     caption_packages: BALÍKY PODPORY
@@ -227,6 +230,14 @@ settings:
     picker_connect_hint: Pripojte Google v Nastaveniach › Kalendár
     ics_name_placeholder: "Sviatky"
   general:
+    mail_in_rail: "Pošta"
+    mail_in_rail_detail_browser: "Otvoriť Outlook · Prehliadač"
+    mail_in_rail_detail_embedded: "Otvoriť Outlook · Rusty Teams"
+    mail_open_in_app: "Pošta · Rusty Teams"
+    mail_open_in_app_detail: "Otvoriť v Outlooku"
+    mail_browser: "Prehliadač"
+    mail_browser_detail: "Outlook · Prehliadač"
+    sign_in_browser_browserless: "Kód zariadenia"
     auto_start: Automaticky spúšťať Teams
     open_in_background: Otvoriť aplikáciu na pozadí
     reopen_last_view: "Znovu otvoriť tam, kde ste skončili"
@@ -440,7 +451,45 @@ settings:
     call_group: "Presmerované hovory"
     call_queue: "Hovory z frontu hovorov"
     delegate: "Delegované hovory"
+mail:
+  folders: Priečinky
+  new: "Nová správa"
+  inbox: "Doručené"
+  sentitems: "Odoslané"
+  drafts: "Koncepty"
+  archive: "Archív"
+  deleteditems: "Odstránené"
+  junkemail: "Spam"
+  more: "Načítať viac"
+  edit: "Upraviť koncept"
+  reply_all: "Odpovedať všetkým"
+  bcc: "Skrytá kópia"
+  subject: "Predmet"
+  flag: "Označiť"
+  unflag: "Zrušiť označenie"
+  permanent: "Trvalo odstrániť?"
+  invalid: "Skontrolujte adresy"
+  discard: "Zavrieť bez uloženia?"
+  sent: "Správa odoslaná"
+  saved: "Koncept uložený"
+  failed: "Chyba. Pred ďalším pokusom skontrolujte Outlook."
+  offline: "Uložená správa"
+  refresh: "Obnoviť"
+  open_outlook: "Otvoriť Outlook"
+  loading: "Načítava sa…"
+  no_mail: "Žiadne správy"
+  no_subject: "(Bez predmetu)"
+  pick_message: "Vyberte správu"
+  loading_message: "Načítava sa…"
+  preview_failed: "Správu nemožno otvoriť"
+  preview_truncated: "Celá správa je v Outlooku."
+  list_failed: "Obnovenie zlyhalo"
+  open_in_outlook: "Otvoriť v Outlooku"
+  to: "Komu"
+  cc: "Kópia"
+  attachments_in_outlook: "Prílohy v Outlooku"
 rail:
+  mail: "Pošta"
   activity: Aktivita
   chat: Chat
   chat_short: Chat

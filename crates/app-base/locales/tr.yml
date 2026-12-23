@@ -78,6 +78,9 @@ settings:
     soft_focus_strength: Yumuşak odak gücü
     test_call_detail: Yankı botu, hoparlörünüzü ve mikrofonunuzu kontrol eder
   help:
+    mail_native_view: "Posta (Rusty Teams)"
+    mail_native_view_on_detail: "Rusty Teams · Gelen kutusu"
+    mail_native_view_off_detail: "Outlook’u aç"
     caption_client: İSTEMCİ
     caption_paths: YOLLAR
     caption_packages: DESTEK PAKETLERİ
@@ -227,6 +230,14 @@ settings:
     picker_connect_hint: Ayarlar › Takvim'den Google'a bağlanın
     ics_name_placeholder: Tatiller
   general:
+    mail_in_rail: "Posta"
+    mail_in_rail_detail_browser: "Outlook’u aç · Tarayıcı"
+    mail_in_rail_detail_embedded: "Outlook’u aç · Rusty Teams"
+    mail_open_in_app: "Posta · Rusty Teams"
+    mail_open_in_app_detail: "Outlook’ta aç"
+    mail_browser: "Tarayıcı"
+    mail_browser_detail: "Outlook · Tarayıcı"
+    sign_in_browser_browserless: "Cihaz kodu"
     auto_start: Teams'i otomatik başlat
     open_in_background: Uygulamayı arka planda aç
     reopen_last_view: "Kaldığınız yerden devam et"
@@ -440,7 +451,45 @@ settings:
     call_group: Yönlendirilen aramalar
     call_queue: Çağrı kuyruğu aramaları
     delegate: Temsilci aramaları
+mail:
+  folders: Klasörler
+  new: "Yeni posta"
+  inbox: "Gelen kutusu"
+  sentitems: "Gönderilen"
+  drafts: "Taslaklar"
+  archive: "Arşiv"
+  deleteditems: "Silinen"
+  junkemail: "Gereksiz"
+  more: "Daha fazla yükle"
+  edit: "Taslağı düzenle"
+  reply_all: "Tümünü yanıtla"
+  bcc: "Gizli"
+  subject: "Konu"
+  flag: "İşaretle"
+  unflag: "İşareti kaldır"
+  permanent: "Kalıcı olarak silinsin mi?"
+  invalid: "Adresleri kontrol edin"
+  discard: "Kaydetmeden kapatılsın mı?"
+  sent: "İleti gönderildi"
+  saved: "Taslak kaydedildi"
+  failed: "İşlem başarısız. Tekrar denemeden önce Outlook’u kontrol edin."
+  offline: "Önbellekteki ileti"
+  refresh: "Yenile"
+  open_outlook: "Outlook’u aç"
+  loading: "Yükleniyor…"
+  no_mail: "İleti yok"
+  no_subject: "(Konu yok)"
+  pick_message: "Bir ileti seçin"
+  loading_message: "Yükleniyor…"
+  preview_failed: "İleti açılamadı"
+  preview_truncated: "İletinin tamamını Outlook’ta okuyun."
+  list_failed: "Yenilenemedi"
+  open_in_outlook: "Outlook’ta aç"
+  to: "Kime"
+  cc: "Bilgi"
+  attachments_in_outlook: "Ekler Outlook’ta"
 rail:
+  mail: "Posta"
   activity: Etkinlik
   chat: Sohbet
   chat_short: "Sohbet"

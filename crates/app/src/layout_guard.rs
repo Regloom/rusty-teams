@@ -869,6 +869,69 @@ pub(crate) mod frames {
         (selection, reopen_view::load(&store))
     }
 
+    #[gpui_kit::test]
+    fn mail_rail_click_opens_the_native_inbox(cx: &mut TestAppContext) {
+        let (handle, _state) = mount(cx);
+        let mut visual = VisualTestContext::from_window(handle, cx);
+        visual.simulate_resize(size(px(1280.), px(800.)));
+        collect(&mut visual, Some("rail/mail"));
+        let button = visual.debug_bounds("rail/mail").expect("mail button");
+        click_at(&mut visual, button.center());
+        collect(&mut visual, Some("shell/islands/mail"));
+        assert!(visual.debug_bounds("shell/islands/mail").is_some());
+    }
+
+    #[gpui_kit::test]
+    fn mail_reply_and_forward_have_distinct_recipients_and_keep_the_quote(cx: &mut TestAppContext) {
+        use state::mail_workspace::Compose;
+        let (handle, state) = mount(cx);
+        let mut visual = VisualTestContext::from_window(handle, cx);
+        visual.update(|window, cx| {
+            state.update(cx, |app, cx| {
+                let mail = app.mail_messages[0].clone();
+                app.preview_mail(&mail, cx);
+                app.compose_mail(Compose::Reply, window, cx);
+                let reply = app.mailbox.composer.take().unwrap();
+                assert!(!reply.draft.to.is_empty());
+                assert!(reply.draft.original_html.contains(&mail.preview));
+                app.compose_mail(Compose::Forward, window, cx);
+                assert!(app.mailbox.composer.as_ref().unwrap().draft.to.is_empty());
+                app.submit_mail(true, cx);
+                assert_eq!(app.mailbox.status, Some("mail.invalid"));
+                assert!(app.mailbox.composer.is_some());
+                app.mailbox.composer = None;
+                app.mode.read_only = true;
+                app.compose_mail(Compose::New, window, cx);
+                assert!(app.mailbox.composer.is_none());
+            })
+        });
+    }
+
+    #[gpui_kit::test]
+    fn mail_preview_respects_read_only_and_updates_the_badge_once(cx: &mut TestAppContext) {
+        let (_, state) = mount(cx);
+        state.update(cx, |app, cx| {
+            assert!(app.mail_native_view);
+            let mail = app
+                .mail_messages
+                .iter()
+                .find(|m| !m.is_read)
+                .unwrap()
+                .clone();
+            let before = app.mail_unread.unwrap();
+            app.mode.read_only = true;
+            app.preview_mail(&mail, cx);
+            assert_eq!(app.mail_preview.as_ref().unwrap().id(), mail.id);
+            assert_eq!(app.mail_unread, Some(before));
+            app.mode.read_only = false;
+            app.set_mail_read(&mail.id, true, cx);
+            app.set_mail_read(&mail.id, true, cx);
+            assert_eq!(app.mail_unread, Some(before - 1));
+            app.set_mail_read(&mail.id, false, cx);
+            assert_eq!(app.mail_unread, Some(before));
+        });
+    }
+
     /// A start hidden in the tray closes its window before the user saw it. The demo never starts
     /// hidden, so the wait is set by hand.
     #[gpui_kit::test]

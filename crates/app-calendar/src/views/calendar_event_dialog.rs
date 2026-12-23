@@ -434,13 +434,13 @@ impl EventPeek {
     }
 
     fn respond_series_master(&mut self, reply: Reply, cx: &mut Context<Self>) {
-        let Some(master) = self.event.series_master_id.clone() else {
+        if self.event.series_master_id.is_none() {
             self.respond(reply, cx);
             return;
-        };
+        }
         let comment = self.reply_comment(cx);
         self.state.update(cx, |state, cx| {
-            state.respond_to_event(&master, reply, &comment, cx)
+            state.respond_to_series(&self.event, reply, &comment, cx)
         });
         self.close(cx);
     }
